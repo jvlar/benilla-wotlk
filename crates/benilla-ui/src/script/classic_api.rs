@@ -225,6 +225,16 @@ fn natives(lua: &Lua) -> mlua::Result<Table> {
                 .and_then(|i| super::shapeshift::forms(lua).get(i).map(|f| f.view.spell_id)))
         })?,
     )?;
+    // file_id(path) → the FileDataID, or nil.
+    n.set(
+        "file_id",
+        lua.create_function(|_, path: String| Ok(super::file_ids::id(&path)))?,
+    )?;
+    // file_path(id) → the path, or nil.
+    n.set(
+        "file_path",
+        lua.create_function(|_, id: u32| Ok(super::file_ids::path(id)))?,
+    )?;
     Ok(n)
 }
 

@@ -982,16 +982,25 @@ fn enable_arg(args: &MultiValue) -> bool {
     crate::script::binding_abi::bool_or_default(args.front(), true)
 }
 
+/// A backdrop file key: a path, or a FileDataID (`file_ids`); anything else reads as absent.
+fn backdrop_file(t: &Table, key: &str) -> mlua::Result<Option<String>> {
+    let value = t.get::<Value>(key).unwrap_or(Value::Nil);
+    Ok(match &value {
+        Value::String(s) => Some(s.to_str()?.to_string()),
+        v => crate::script::file_ids::number(v)
+            .and_then(crate::script::file_ids::path)
+            .map(str::to_string),
+    })
+}
+
 /// Parse a `SetBackdrop` table: exactly the reference's keys, a wrong-typed one read as absent and
 /// a missing one left at the ctor default (`edgeSize` 32); no colour keys.
 fn backdrop_from_table(t: &Table) -> mlua::Result<Backdrop> {
-    let mut bd = Backdrop::default();
-    if let Ok(Value::String(s)) = t.get::<Value>("bgFile") {
-        bd.bg_file = Some(s.to_str()?.to_string());
-    }
-    if let Ok(Value::String(s)) = t.get::<Value>("edgeFile") {
-        bd.edge_file = Some(s.to_str()?.to_string());
-    }
+    let mut bd = Backdrop {
+        bg_file: backdrop_file(t, "bgFile")?,
+        edge_file: backdrop_file(t, "edgeFile")?,
+        ..Default::default()
+    };
     bd.tile = !matches!(
         t.get::<Value>("tile").unwrap_or(Value::Nil),
         Value::Nil | Value::Boolean(false)

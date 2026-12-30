@@ -123,6 +123,7 @@ mod cursor;
 mod death;
 pub mod diagnostics;
 mod editbox;
+pub(crate) mod file_ids;
 mod formatted_text;
 pub mod instance;
 mod name_records;

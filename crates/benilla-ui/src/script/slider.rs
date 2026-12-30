@@ -234,6 +234,11 @@ pub(super) fn install(lua: &Lua) -> mlua::Result<()> {
                 };
                 let mut model = crate::script::model_mut_of(lua);
                 let data = model.region_data.entry(rh).or_default();
+                if let Some(path) = crate::script::file_ids::texture_arg(&a1, &a2) {
+                    data.texture = path.map(str::to_string);
+                    data.fill = None;
+                    return Ok(());
+                }
                 match &a1 {
                     Value::String(s) => {
                         data.texture = Some(s.to_str()?.to_string());
