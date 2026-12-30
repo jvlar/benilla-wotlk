@@ -133,6 +133,67 @@ const EFFECT_ATTACK: u32 = 78;
 /// `SPELL_AURA_MOD_SHAPESHIFT`.
 const AURA_SHAPESHIFT: u32 = 36;
 
+/// The 3.4.x loss-of-control type of `d`'s aura: each applied aura that takes control, worded by
+/// its `SpellMechanic.dbc` id where the client words the mechanic apart. The first of several in
+/// the order of the arms below.
+pub(crate) fn control_of(d: &benilla_formats::SpellDisplay) -> Option<&'static str> {
+    (0..3)
+        .filter(|&j| d.effects[j] != 0)
+        .filter_map(|j| {
+            let mechanic = match d.effect_mechanic[j] {
+                0 => d.mechanic,
+                m => m,
+            };
+            // SPELL_AURA_* to the type and its rank among the others.
+            Some(match d.effect_apply_aura[j] {
+                2 => (0, "POSSESS"),
+                6 | 177 => (1, "CHARM"),
+                12 => (
+                    2,
+                    match mechanic {
+                        2 => "DISORIENT",
+                        10 => "SLEEP",
+                        12 => "STUN_MECHANIC",
+                        13 => "FREEZE",
+                        14 => "INCAPACITATE",
+                        17 => "POLYMORPH",
+                        18 => "BANISH",
+                        20 => "SHACKLE_UNDEAD",
+                        24 => "HORROR",
+                        30 => "SAP",
+                        _ => "STUN",
+                    },
+                ),
+                7 => (
+                    3,
+                    match mechanic {
+                        5 => "FEAR_MECHANIC",
+                        23 => "TURN_UNDEAD",
+                        24 => "HORROR",
+                        _ => "FEAR",
+                    },
+                ),
+                5 => (
+                    4,
+                    match mechanic {
+                        2 => "DISORIENT",
+                        14 => "INCAPACITATE",
+                        17 => "POLYMORPH",
+                        _ => "CONFUSE",
+                    },
+                ),
+                60 => (5, "PACIFYSILENCE"),
+                27 => (6, "SILENCE"),
+                25 => (7, "PACIFY"),
+                67 => (8, "DISARM"),
+                26 => (9, "ROOT"),
+                _ => return None,
+            })
+        })
+        .min_by_key(|&(rank, _)| rank)
+        .map(|(_, kind)| kind)
+}
+
 /// The active test (`0x802cb0`) on the player, false with none (`0x802cbf`).
 pub(crate) fn active_spell(
     spell_id: u32,
@@ -218,6 +279,10 @@ impl<R: CallReads + ?Sized> SpellInfoSource for Answers<'_, R> {
 
     fn is_current_item(&self, item_id: u32) -> bool {
         self.reads.cast_now().items.contains(&item_id)
+    }
+
+    fn spell_control(&self, spell_id: u32) -> Option<&'static str> {
+        control_of(self.tables.spells.catalog.get(spell_id)?)
     }
 
     fn talent_rank_spell(&self, talent_id: u32, rank: i32) -> Option<(u32, u32)> {
@@ -432,6 +497,10 @@ impl SpellInfoSource for Installed {
         self.answers().spell_stat_effects(spell_id)
     }
 
+    fn spell_control(&self, spell_id: u32) -> Option<&'static str> {
+        self.answers().spell_control(spell_id)
+    }
+
     fn talent_rank_spell(&self, talent_id: u32, rank: i32) -> Option<(u32, u32)> {
         self.answers().talent_rank_spell(talent_id, rank)
     }
@@ -478,6 +547,27 @@ pub(crate) fn seed_spell_info_for_vm(world: &World, script: &mut UiScript) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_control_aura_reads_its_type_and_mechanic() {
+        let aura = |auras: [u32; 3], mechanics: [u32; 3], mechanic| {
+            super::control_of(&benilla_formats::SpellDisplay {
+                effects: auras.map(|a| if a == 0 { 0 } else { 6 }),
+                effect_apply_aura: auras,
+                effect_mechanic: mechanics,
+                mechanic,
+                ..Default::default()
+            })
+        };
+        assert_eq!(aura([12, 0, 0], [0; 3], 0), Some("STUN"));
+        assert_eq!(aura([12, 0, 0], [0; 3], 12), Some("STUN_MECHANIC"));
+        assert_eq!(aura([12, 0, 0], [30, 0, 0], 12), Some("SAP"));
+        assert_eq!(aura([5, 56, 0], [0; 3], 17), Some("POLYMORPH"));
+        assert_eq!(aura([7, 0, 0], [0; 3], 5), Some("FEAR_MECHANIC"));
+        assert_eq!(aura([26, 12, 0], [0; 3], 0), Some("STUN"));
+        // A snare takes no control away.
+        assert_eq!(aura([33, 3, 0], [0; 3], 11), None);
+    }
+
     use super::*;
     use crate::creature_anim::Casting;
 

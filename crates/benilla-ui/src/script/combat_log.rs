@@ -292,6 +292,8 @@ pub struct CombatLogInfo {
     pub harmful: Option<bool>,
     /// `0x800`: an aura's new stack count.
     pub dose: Option<i32>,
+    /// An off-hand hit or miss: no 3.3.5a value, read by the Classic API layer alone.
+    pub off_hand: bool,
 }
 
 /// One combat-log entry as the app hands it over, names and flags resolved.

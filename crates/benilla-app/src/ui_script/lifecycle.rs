@@ -1288,7 +1288,8 @@ pub(crate) fn run_pending_reload(world: &mut World) {
     install_boot_vm(world);
     match begin_ingame_ui_load(world) {
         // The files from the next frame on, once the screen has painted.
-        Some(load) if slice.is_some() => {
+        Some(mut load) if slice.is_some() => {
+            load.script.set_reloading_ui(true);
             hold_ui_init(world, &load, true);
             world.insert_non_send_resource(ReloadUiLoad {
                 load,
@@ -1297,6 +1298,7 @@ pub(crate) fn run_pending_reload(world: &mut World) {
             });
         }
         Some(mut load) => {
+            load.script.set_reloading_ui(true);
             advance_ingame_ui_load(world, &mut load, None);
             let slices = load.slices;
             finish_ingame_ui_load(world, load);

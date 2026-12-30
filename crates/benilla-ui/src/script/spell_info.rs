@@ -100,6 +100,12 @@ pub trait SpellInfoSource {
         None
     }
 
+    /// The 3.4.x loss-of-control type (`STUN`, `FEAR_MECHANIC`, ...) the spell's aura causes,
+    /// `None` for one that takes no control away.
+    fn spell_control(&self, _spell_id: u32) -> Option<&'static str> {
+        None
+    }
+
     /// The spell's stat-bearing fields, `None` for no row.
     fn spell_stat_effects(&self, _spell_id: u32) -> Option<SpellStatEffects> {
         None

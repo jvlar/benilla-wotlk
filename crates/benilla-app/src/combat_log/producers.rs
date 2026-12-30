@@ -35,6 +35,8 @@ const EX3_PERIODIC_LOG: u32 = 0x200_0000;
 const EX4_HIDDEN: u32 = 0x1;
 /// `AttributesExD & 0x2000`: the entry names no source (`0x750400`).
 const EX4_NO_SOURCE: u32 = 0x2000;
+/// `AttributesEx3`: the spell needs the off-hand weapon.
+const EX3_REQUIRES_OFF_HAND: u32 = 0x0100_0000;
 /// `AttributesExF & 0x40`: the cast's name floats in the combat text.
 const EX6_CAST_TEXT: u32 = 0x40;
 /// `AttributesExF & 0x400`: the aura does not log.
@@ -240,10 +242,12 @@ impl Log<'_, '_> {
         source: u64,
         dest: u64,
         spell: Option<u32>,
-        info: CombatLogInfo,
+        mut info: CombatLogInfo,
     ) {
         let rec = spell.and_then(|id| self.ctx.spell(id));
         let hide_source = rec.is_some_and(|d| d.attributes_ex4 & EX4_NO_SOURCE != 0);
+        // An ability needing the off-hand weapon hits with it.
+        info.off_hand |= rec.is_some_and(|d| d.attributes_ex3 & EX3_REQUIRES_OFF_HAND != 0);
         let spell = spell.map(|id| CombatLogSpell {
             id,
             name: rec.map(|d| d.name.clone()),
@@ -1845,6 +1849,12 @@ impl Log<'_, '_> {
         let Some(name) = self.logged(interrupted).map(|d| d.name.clone()) else {
             return;
         };
+        if self.ctx.me() == Some(dest) {
+            let school = self.extra_spell(interrupted).school;
+            self.out
+                .chat
+                .world(move |world| crate::spell::lockout::confirm(world, spell, school));
+        }
         let extra = self.extra_spell(interrupted);
         self.queue(
             CombatLogEvent::SpellInterrupt,
