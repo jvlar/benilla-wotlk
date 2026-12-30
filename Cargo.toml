@@ -88,6 +88,9 @@ bevy_asset = { path = "third_party/bevy_asset" }
 # mlua-sys 0.10.0, whose 5.1 traceback names a frame from its call site, with no search of the
 # globals for its function (`third_party/mlua-sys/BENILLA.md`).
 mlua-sys = { path = "third_party/mlua-sys" }
+# winit 0.30.13, patched so a fast mouse on Windows cannot hold the frames back
+# (`third_party/winit/BENILLA.md`).
+winit = { path = "third_party/winit" }
 
 # Two builds. `dev` (`cargo dev`): every run, probe, test and gate builds it, so they share one
 # set of compiled artifacts. `release` is built, never tested: to play (`cargo play`), to ship
