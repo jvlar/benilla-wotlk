@@ -360,6 +360,42 @@ impl ItemRangeLive<'_, '_> {
         &self.facts
     }
 
+    /// Our spell's area on enemies, its radius after our own modifiers, as the server's radius takes
+    /// spell-mod op 6 too; `None` for a spell without one.
+    pub(crate) fn spell_area(&self, spell_id: u32) -> Option<benilla_formats::SpellArea> {
+        let spells = self.spells.as_deref()?;
+        let mut area = benilla_formats::spell_area(&spells.catalog, &spells.radii, spell_id)?;
+        if let (Some(mods), Some(d)) = (self.mods.as_deref(), spells.catalog.get(area.spell)) {
+            if !area.chain {
+                area.yards = mods.apply_float(d, crate::spell::OP_RADIUS, area.yards);
+            }
+        }
+        Some(area)
+    }
+
+    /// The enemies our spell would take now, nearest its center first: `target` is the unit it is
+    /// cast at and `fire_totem` ours, else we stand in for it. `None` for a spell without an area,
+    /// or one around a target we do not have.
+    pub(crate) fn spell_enemies(
+        &self,
+        spell_id: u32,
+        target: Option<u64>,
+        fire_totem: Option<u64>,
+    ) -> Option<Vec<benilla_ui::script::NearEnemy>> {
+        use benilla_formats::AreaCenter;
+        let area = self.spell_area(spell_id)?;
+        let center = match area.center {
+            AreaCenter::Target => target?,
+            AreaCenter::FireTotem => fire_totem.or_else(|| self.facts.me())?,
+            AreaCenter::Caster => self.facts.me()?,
+        };
+        let def = self.spells.as_deref()?.catalog.get(area.spell)?;
+        self.facts
+            .enemies_near(center, area.yards, area.chain, |t| {
+                def.admits_creature_type(t)
+            })
+    }
+
     /// The item's spell through the range check toward `target` (`0x5e55b6`), `None` with no answer.
     pub(crate) fn in_range(&self, spell_id: u32, target: u64) -> Option<bool> {
         let spells = self.spells.as_deref()?;
@@ -507,7 +543,7 @@ mod tests {
         let mut near = |center: u64, yards: f32| {
             world
                 .run_system_once(move |live: ItemRangeLive| {
-                    live.facts().enemies_near(center, yards)
+                    live.facts().enemies_near(center, yards, false, |_| true)
                 })
                 .expect("the range view runs")
                 .map(|v| v.iter().map(|e| e.guid).collect::<Vec<_>>())
@@ -524,6 +560,61 @@ mod tests {
             "around another unit"
         );
         assert_eq!(near(0x99, 8.0), None, "nobody holds the guid");
+
+        // By spell: around us, around its target, a melee cleave's jump between two edges, and the
+        // fire totem's, which we stand in for with none down.
+        let mut spells = crate::ui_action::Spells::empty_for_tests();
+        let spell = |a: u32, b: u32, chain: u32| benilla_formats::SpellDisplay {
+            effects: [2, 0, 0],
+            effect_implicit_target_a: [a, 0, 0],
+            effect_implicit_target_b: [b, 0, 0],
+            effect_radius_index: [1, 0, 0],
+            effect_chain_targets: [chain, 0, 0],
+            dmg_class: 2,
+            ..Default::default()
+        };
+        spells.catalog = benilla_formats::SpellCatalog::from_displays(HashMap::from([
+            (1, spell(22, 15, 0)),
+            (2, spell(16, 0, 0)),
+            (3, spell(6, 0, 2)),
+            (4, spell(6, 0, 0)),
+            (61654, spell(87, 16, 0)),
+            (61657, spell(1, 0, 0)),
+        ]));
+        spells.radii = benilla_formats::SpellRadiusCatalog::from_rows(HashMap::from([(
+            1,
+            benilla_formats::SpellRadius {
+                radius: 8.0,
+                per_level: 0.0,
+                max: 8.0,
+            },
+        )]));
+        world.insert_resource(spells);
+        let mut hit = |spell: u32, target: Option<u64>, totem: Option<u64>| {
+            world
+                .run_system_once(move |live: ItemRangeLive| {
+                    live.spell_enemies(spell, target, totem)
+                })
+                .expect("the range view runs")
+                .map(|v| v.iter().map(|e| e.guid).collect::<Vec<_>>())
+        };
+        assert_eq!(hit(1, None, None), Some(vec![MOB + 2, MOB]));
+        assert_eq!(
+            hit(2, Some(MOB + 1), None),
+            Some(vec![MOB + 1, MOB, MOB + 2])
+        );
+        assert_eq!(hit(2, None, None), None, "a target's area without a target");
+        assert_eq!(
+            hit(3, Some(MOB + 1), None),
+            Some(vec![MOB + 1, MOB, MOB + 2]),
+            "6.6 yd between centers is under 5 + 1.5 + 1.5"
+        );
+        assert_eq!(hit(4, Some(MOB), None), None, "a spell on one unit");
+        assert_eq!(hit(61657, None, None), Some(vec![MOB + 2, MOB]));
+        assert_eq!(
+            hit(61657, None, Some(MOB + 1)),
+            Some(vec![MOB + 1, MOB, MOB + 2])
+        );
     }
 
     /// Us with quest 33 in slot 0 at `kills` of 8 wolves, its template cached, the wolf's name `wolf` when known.

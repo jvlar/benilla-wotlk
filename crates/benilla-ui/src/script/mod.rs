@@ -210,7 +210,7 @@ mod world_frame_rect;
 pub mod world_loan;
 pub use live::{
     read_live, write_live, GlobalStrings, GuildCheckLive, InventoryItemCooldown, LiveState,
-    NearEnemy, VerbSend,
+    NearEnemy, SpellAreaView, VerbSend,
 };
 pub use world_frame_rect::WorldFrameRect;
 mod loot;

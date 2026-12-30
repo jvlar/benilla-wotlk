@@ -1030,7 +1030,17 @@ pub(super) fn binding_click(
     let h = frame_handle_of(lua, frame)?;
     let (id, wants) = {
         let mut model = crate::script::model_mut_of(lua);
-        (model.frame_id(h), wants_click(&model, h, button, !down))
+        // 3.4.x clicks a button registered for any press with whatever name the binding gives it,
+        // which addons use to tell their keys apart.
+        let named = model.nameplates.classic_frames.contains_key(&h)
+            && matches!(
+                model.arena.frame(h).map(|f| &f.kind_state),
+                Some(KindState::Button(bs)) if bs.wants_named_click(button, !down)
+            );
+        (
+            model.frame_id(h),
+            named || wants_click(&model, h, button, !down),
+        )
     };
     let script = if down { "OnMouseDown" } else { "OnMouseUp" };
     let name = Value::String(lua.create_string(button)?);

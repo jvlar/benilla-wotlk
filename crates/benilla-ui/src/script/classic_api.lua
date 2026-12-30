@@ -222,8 +222,10 @@ def("WOW_PROJECT_BURNING_CRUSADE_CLASSIC", 5)
 def("WOW_PROJECT_WRATH_CLASSIC", 11)
 def("WOW_PROJECT_ID", 11)
 def("LE_EXPANSION_LEVEL_CURRENT", 2)
--- A string the 3.3.5a locale files lack.
+-- Strings the 3.3.5a locale files lack.
 def("BEST", "Best")
+def("CAPACITANCE_SHIPMENT_COOLDOWN", "Cooldown: %s")
+def("SPELL_MAX_CHARGES", "%d Charges")
 def("LE_PARTY_CATEGORY_HOME", 1)
 def("LE_PARTY_CATEGORY_INSTANCE", 2)
 -- NO DATA: a private realm belongs to no Blizzard region; 1 is the US client's answer.
@@ -288,16 +290,39 @@ local function guidOf(raw)
 	return guid
 end
 def("UnitGUID", function(unit) return guidOf(UnitGUID(unit)) end)
+local function enemyList(found, still)
+	if not found then return end
+	for i = 1, #found do found[i] = guidOf(found[i]) end
+	return found, still
+end
+
 -- No WoW client has this one. The GUIDs of the living enemies an area spell of `yards` around `unit`
 -- (you by default) reaches, nearest first, then how many of them stand still. It reads positions, so
 -- it needs no nameplates, combat log or range checks. Nil for a unit too far for the client to hold.
 def("GetEnemiesInRange", function(yards, unit)
 	local center = UnitGUID(unit or "player")
 	if not center then return end
-	local found, still = N.enemies(center, yards)
-	if not found then return end
-	for i = 1, #found do found[i] = guidOf(found[i]) end
-	return found, still
+	return enemyList(N.enemies(center, yards))
+end)
+
+-- Neither has any WoW client these two. `spell` is an id, or the name of a spell you know.
+local function spellNumber(spell)
+	if type(spell) == "string" and not tonumber(spell) then spell = select(7, env.GetSpellInfo(spell)) end
+	return spell and nativeID(tonumber(spell))
+end
+-- The yards of a spell's area on enemies with your talents, what it is measured from ("player",
+-- "target" or "totem"), and whether it does damage. Nothing for a spell without such an area.
+def("GetSpellArea", function(spell)
+	local id = spellNumber(spell)
+	if not id then return end
+	local yards, center, damages = N.spell_area(id)
+	if yards then return yards, center, damages end
+end)
+-- What `GetEnemiesInRange` returns, for the enemies `spell` would reach if you cast it at `unit`
+-- (your target by default) now. Nothing for a spell without an area, or without the unit it needs.
+def("GetSpellEnemies", function(spell, unit)
+	local id = spellNumber(spell)
+	if id then return enemyList(N.spell_enemies(id, UnitGUID(unit or "target"))) end
 end)
 def("GetPlayerInfoByGUID", function(guid)
 	local low = guid and guid:match("^Player%-%d+%-(%x+)$")
@@ -448,11 +473,15 @@ end)
 
 local BOOK = BOOKTYPE_SPELL or "spell"
 
+-- Auto Attack and Auto Shot show the weapon, which 3.3.5a does not know while addons load; an
+-- addon that builds its list then needs the spell's own icon.
+local unarmed = { [6603] = 135641, [75] = 132369 }
+
 local function GetSpellInfo(...)
 	local id, pet = N.spell(...)
 	if not id then return end
 	local name, _, icon, _, _, _, castTime, minRange, maxRange = spellInfo(id)
-	icon = iconID(icon)
+	icon = iconID(icon) or unarmed[id]
 	if name then return name, nil, icon, castTime, minRange or 0, maxRange or 0, id, icon end
 end
 def("GetSpellInfo", GetSpellInfo)

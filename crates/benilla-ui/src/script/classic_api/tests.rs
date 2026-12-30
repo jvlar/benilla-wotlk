@@ -54,6 +54,13 @@ impl SpellInfoSource for Fixed {
     }
 
     fn spell_info(&self, spell_id: u32, _pet: bool) -> Option<SpellInfo> {
+        // Auto Shot with no ranged weapon known.
+        if spell_id == 75 {
+            return Some(SpellInfo {
+                name: "Auto Shot".into(),
+                ..Default::default()
+            });
+        }
         if spell_id == 53736 {
             return Some(SpellInfo {
                 name: "Seal of Corruption".into(),
@@ -1462,6 +1469,28 @@ fn the_enemies_in_range_come_back_as_classic_guids() {
         fn far_sight(&self) -> bool {
             false
         }
+        fn spell_area(&self, id: u32) -> Option<crate::script::SpellAreaView> {
+            (id == 133).then_some(crate::script::SpellAreaView {
+                yards: 8.0,
+                center: "target",
+                damages: true,
+            })
+        }
+        fn spell_enemies(
+            &self,
+            id: u32,
+            target: Option<u64>,
+        ) -> Option<Vec<crate::script::NearEnemy>> {
+            (id == 133).then(|| {
+                target
+                    .map(|guid| crate::script::NearEnemy {
+                        guid,
+                        moving: false,
+                    })
+                    .into_iter()
+                    .collect()
+            })
+        }
         fn enemies_near(&self, center: u64, yards: f32) -> Option<Vec<crate::script::NearEnemy>> {
             let enemy = |guid, moving| crate::script::NearEnemy { guid, moving };
             match (center, yards) {
@@ -1478,10 +1507,56 @@ fn the_enemies_in_range_come_back_as_classic_guids() {
             "local g, still = GetEnemiesInRange(8)
              Mine = Join(#g, still, tostring(g[1] == UnitGUID('target')))
              Theirs = #GetEnemiesInRange(8, 'target')
-             Unheld = select('#', GetEnemiesInRange(9))",
+             Unheld = select('#', GetEnemiesInRange(9))
+             Area = Join(GetSpellArea(133))
+             local hit, stands = GetSpellEnemies('133')
+             Hit = Join(#hit, stands, tostring(hit[1] == UnitGUID('target')))
+             NoArea = select('#', GetSpellArea(122)) + select('#', GetSpellEnemies(122))
+                 + select('#', GetSpellArea(nil)) + select('#', GetSpellEnemies(nil))",
         );
     });
     assert_eq!(text(&s, "Mine"), "2|1|true");
     assert_eq!(s.eval::<i64>("return Theirs").unwrap(), 0);
     assert_eq!(s.eval::<i64>("return Unheld").unwrap(), 0);
+    assert_eq!(text(&s, "Area"), "8|target|true");
+    assert_eq!(text(&s, "Hit"), "1|1|true");
+    assert_eq!(s.eval::<i64>("return NoArea").unwrap(), 0);
+}
+
+/// A key bound to click a button under a name of the addon's own, as Hekili binds its toggles.
+#[test]
+fn a_bound_key_clicks_a_classic_button_under_any_name() {
+    let s = script();
+    let make = |name: &str, clicks: &str| {
+        format!(
+            "{name}Hits = '' local b = CreateFrame('Button', '{name}')
+             b:RegisterForClicks('{clicks}')
+             b:SetScript('OnClick', function(_, k) {name}Hits = {name}Hits .. k end)"
+        )
+    };
+    classic(&s, &make("Down", "AnyDown"));
+    classic(&s, &make("Up", "AnyUp"));
+    classic(&s, &make("Left", "LeftButtonDown"));
+    old(&s, &make("Stock", "AnyDown"));
+    for name in ["Down", "Up", "Left", "Stock"] {
+        for down in [true, false] {
+            s.execute_binding(&format!("CLICK {name}:cooldowns"), down)
+                .unwrap();
+        }
+    }
+    assert_eq!(
+        text(
+            &s,
+            "DownHits .. '|' .. UpHits .. '|' .. LeftHits .. '|' .. StockHits"
+        ),
+        "cooldowns|cooldowns||"
+    );
+}
+
+/// Hekili's Hunter file joins Auto Shot's icon to text as it loads, before any weapon is known.
+#[test]
+fn auto_shot_has_an_icon_before_the_weapon_is_known() {
+    let s = script();
+    classic(&s, "Icon = tostring(GetSpellTexture(75))");
+    assert_eq!(text(&s, "Icon"), "132369");
 }

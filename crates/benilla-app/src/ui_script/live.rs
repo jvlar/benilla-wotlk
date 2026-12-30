@@ -651,7 +651,33 @@ impl LiveState for LiveView<'_, '_> {
     }
 
     fn enemies_near(&self, center: u64, yards: f32) -> Option<Vec<benilla_ui::script::NearEnemy>> {
-        self.item_range.facts().enemies_near(center, yards)
+        self.item_range
+            .facts()
+            .enemies_near(center, yards, false, |_| true)
+    }
+
+    fn spell_area(&self, spell_id: u32) -> Option<benilla_ui::script::SpellAreaView> {
+        use benilla_formats::AreaCenter;
+        let area = self.item_range.spell_area(spell_id)?;
+        Some(benilla_ui::script::SpellAreaView {
+            yards: area.yards,
+            center: match area.center {
+                AreaCenter::Caster => "player",
+                AreaCenter::Target => "target",
+                AreaCenter::FireTotem => "totem",
+            },
+            damages: area.damages,
+        })
+    }
+
+    fn spell_enemies(
+        &self,
+        spell_id: u32,
+        target: Option<u64>,
+    ) -> Option<Vec<benilla_ui::script::NearEnemy>> {
+        // Slot 0 is the fire totem's.
+        self.item_range
+            .spell_enemies(spell_id, target, self.totems.guid(0))
     }
 
     fn unit_reach(&self, guid: u64) -> Option<Option<benilla_ui::script::UnitReach>> {

@@ -1371,19 +1371,29 @@ impl RangeFactsView<'_, '_> {
         Some(range_facts_of(&rel, store, at, is_self))
     }
 
+    /// Our own guid.
+    pub(crate) fn me(&self) -> Option<u64> {
+        self.self_guid.as_deref()?.0
+    }
+
     /// The living enemies an area of `yards` around the held unit `center` reaches, nearest first.
     /// The server's area search takes a unit whose center is within the radius plus that unit's own
-    /// combat reach. Critters, totems and companions are left out: no rotation is chosen for them.
+    /// combat reach, and a `chain`'s jump adds the reach of the unit it leaves. `admits` is the
+    /// spell's creature-type test. Critters, totems and companions are left out: no rotation is
+    /// chosen for them.
     pub(crate) fn enemies_near(
         &self,
         center: u64,
         yards: f32,
+        chain: bool,
+        admits: impl Fn(u32) -> bool,
     ) -> Option<Vec<benilla_ui::script::NearEnemy>> {
         const CRITTER: u32 = 8;
         const TOTEM: u32 = 11;
         const COMPANION: u32 = 12;
         let index = self.index.as_deref()?;
-        let from = self.at(*index.0.get(&center)?)?.1;
+        let (unit, from) = self.at(*index.0.get(&center)?)?;
+        let yards = if chain { yards + unit.reach } else { yards };
         let mut found: Vec<(f32, benilla_ui::script::NearEnemy)> = index
             .0
             .iter()
@@ -1402,7 +1412,8 @@ impl RangeFactsView<'_, '_> {
                 (facts.attackable
                     && facts.alive
                     && !facts.dead_flag
-                    && !matches!(facts.creature_type, CRITTER | TOTEM | COMPANION))
+                    && !matches!(facts.creature_type, CRITTER | TOTEM | COMPANION)
+                    && admits(facts.creature_type))
                 .then_some((
                     d2,
                     benilla_ui::script::NearEnemy {

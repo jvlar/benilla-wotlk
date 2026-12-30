@@ -11,6 +11,7 @@
 //! per-effect fields are `[3]` arrays in consecutive columns from `Effect` at 71.
 //! `SpellIcon.dbc` is `ID`, `TextureFilename` (no extension).
 
+mod area;
 pub(crate) mod cast_times;
 pub(crate) mod desc_vars;
 pub(crate) mod dispel_types;
@@ -23,6 +24,7 @@ pub(crate) mod ranges;
 mod soft_float;
 mod tokens;
 
+pub use area::{spell_area, AreaCenter, SpellArea};
 pub use cast_times::{load_spell_cast_times, SpellCastTime, SpellCastTimeCatalog};
 pub use desc_vars::{load_spell_description_variables, SpellDescriptionVariablesCatalog};
 pub use dispel_types::{load_spell_dispel_types, SpellDispelTypes};

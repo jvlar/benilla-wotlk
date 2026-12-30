@@ -126,6 +126,24 @@ fn menu_source() -> String {
     include_str!("classic_menu.lua").into()
 }
 
+/// The GUID a 3.3.5a "0x…" string names.
+fn raw_guid(guid: &str) -> Option<u64> {
+    u64::from_str_radix(guid.strip_prefix("0x")?, 16).ok()
+}
+
+/// `found` as its GUIDs and how many stand still, or nothing.
+fn near_enemies(
+    lua: &Lua,
+    found: Option<Vec<super::NearEnemy>>,
+) -> mlua::Result<(Option<Table>, Option<usize>)> {
+    let Some(found) = found else {
+        return Ok((None, None));
+    };
+    let still = found.iter().filter(|e| !e.moving).count();
+    let guids = lua.create_sequence_from(found.iter().map(|e| format!("0x{:016X}", e.guid)))?;
+    Ok((Some(guids), Some(still)))
+}
+
 /// Register the 3.4.3 templates 3.3.5a does not ship.
 fn register_templates(lua: &Lua) -> mlua::Result<()> {
     let doc = crate::framexml::parse(include_str!("classic_menu.xml"))
@@ -370,17 +388,34 @@ fn natives(lua: &Lua) -> mlua::Result<Table> {
     n.set(
         "enemies",
         lua.create_function(|lua, (guid, yards): (String, f32)| {
-            let found = guid
-                .strip_prefix("0x")
-                .and_then(|h| u64::from_str_radix(h, 16).ok())
-                .and_then(|g| super::live::read_live(|l| l.enemies_near(g, yards)).flatten());
-            let Some(found) = found else {
-                return Ok((None, None));
-            };
-            let still = found.iter().filter(|e| !e.moving).count();
-            let guids =
-                lua.create_sequence_from(found.iter().map(|e| format!("0x{:016X}", e.guid)))?;
-            Ok((Some(guids), Some(still)))
+            near_enemies(
+                lua,
+                raw_guid(&guid)
+                    .and_then(|g| super::live::read_live(|l| l.enemies_near(g, yards)).flatten()),
+            )
+        })?,
+    )?;
+    // spell_enemies(id[, target guid]) → the same for what our spell would take.
+    n.set(
+        "spell_enemies",
+        lua.create_function(|lua, (id, target): (u32, Option<String>)| {
+            let target = target.as_deref().and_then(raw_guid);
+            near_enemies(
+                lua,
+                super::live::read_live(|l| l.spell_enemies(id, target)).flatten(),
+            )
+        })?,
+    )?;
+    // spell_area(id) → yards, "player"/"target"/"totem", whether it does damage.
+    n.set(
+        "spell_area",
+        lua.create_function(|_, id: u32| {
+            Ok(
+                match super::live::read_live(|l| l.spell_area(id)).flatten() {
+                    Some(a) => (Some(a.yards), Some(a.center), Some(a.damages)),
+                    None => (None, None, None),
+                },
+            )
         })?,
     )?;
     n.set(

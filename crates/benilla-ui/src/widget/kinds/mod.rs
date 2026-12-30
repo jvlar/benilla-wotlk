@@ -941,6 +941,13 @@ impl ButtonState {
             .is_some_and(|bit| self.click_mask & (1 << (bit + if up { 31 } else { 0 })) != 0)
     }
 
+    /// Whether `button`, no mouse button's name, clicks through an `AnyUp` (`up`) or `AnyDown`
+    /// registration.
+    pub fn wants_named_click(&self, button: &str, up: bool) -> bool {
+        let any = click_mask_of(if up { "AnyUp" } else { "AnyDown" });
+        mouse_button_bit(button).is_none() && self.click_mask & any == any
+    }
+
     /// The slot a state draws from, the client's `[this + state*4 + 0x4b8]`.
     fn state_slot(&self, state: ButtonVisualState) -> Option<RegionHandle> {
         match state {

@@ -330,6 +330,11 @@ pub(crate) struct TotemLive<'w, 's> {
 }
 
 impl TotemLive<'_, '_> {
+    /// The live totem guid in 0-based `slot`.
+    pub(crate) fn guid(&self, slot: usize) -> Option<u64> {
+        self.totems.as_ref()?.guid(slot)
+    }
+
     pub(crate) fn slot(&self, slot: usize) -> Option<TotemView> {
         let t = self.totems.as_ref()?.slots.get(slot)?.as_ref()?;
         Some(TotemView {

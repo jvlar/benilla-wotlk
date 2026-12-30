@@ -52,6 +52,15 @@ pub enum InventoryItemCooldown {
     History(Option<(i64, u32, bool)>),
 }
 
+/// A spell's area as [`LiveState::spell_area`] tells it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SpellAreaView {
+    pub yards: f32,
+    /// `player`, `target` or `totem`.
+    pub center: &'static str,
+    pub damages: bool,
+}
+
 /// An enemy [`LiveState::enemies_near`] found.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NearEnemy {
@@ -140,6 +149,17 @@ pub trait LiveState {
     /// The enemies an area of `yards` around the held unit `center` reaches, nearest first, for the
     /// Classic API layer's `GetEnemiesInRange`; `None` where `center` is not held.
     fn enemies_near(&self, _center: u64, _yards: f32) -> Option<Vec<NearEnemy>> {
+        None
+    }
+
+    /// The area our spell takes enemies in, for the Classic API layer's `GetSpellArea`.
+    fn spell_area(&self, _spell_id: u32) -> Option<SpellAreaView> {
+        None
+    }
+
+    /// The enemies our spell would take now if cast at `target`, nearest first, for
+    /// `GetSpellEnemies`; `None` for a spell without an area.
+    fn spell_enemies(&self, _spell_id: u32, _target: Option<u64>) -> Option<Vec<NearEnemy>> {
         None
     }
 
