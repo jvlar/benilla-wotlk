@@ -165,7 +165,7 @@ fn get_spell_info_keeps_3_3_5a_shape_outside_the_classic_addon() {
     assert_eq!(text(&s, "O_Info"), stock);
     assert_eq!(
         text(&s, "C_Info"),
-        r"Fireball|nil|Interface\Icons\Spell_Fire_FlameBolt|1500|0|35|133|Interface\Icons\Spell_Fire_FlameBolt"
+        "Fireball|nil|135812|1500|0|35|133|135812"
     );
 }
 
