@@ -37,8 +37,13 @@ impl Loader<'_> {
                 // body. The stock blanks (`BuffFrame.xml:101`) are whitespace, so their `GetScript`
                 // answers a function.
                 let cleared = handler.body.is_empty();
-                let func = if let Some(global) = self.function_attribute(handler) {
+                let method = handler
+                    .attr("method")
+                    .filter(|m| self.classic && !m.is_empty());
+                let mut func = if let Some(global) = self.function_attribute(handler) {
                     self.named_handler(&global, &name, &owner)
+                } else if let Some(method) = method {
+                    self.method_handler(method, &name, dbg)
                 } else if cleared {
                     None
                 } else {
@@ -63,7 +68,15 @@ impl Loader<'_> {
                         continue;
                     }
                 };
+                if let Some(order) = handler.attr("inherit").filter(|_| self.classic) {
+                    func = self.chain_handler(wrapper, &name, order, func, dbg);
+                }
                 if let Err(e) = crate::script::taint::run_as(handler_taint, || {
+                    // A Classic frame's own `SetScript` shapes its events for 3.4.x.
+                    if self.classic && name.eq_ignore_ascii_case("OnEvent") {
+                        return wrapper
+                            .call_method::<()>("SetScript", (name.as_str(), func.clone()));
+                    }
                     crate::script::object::events_regions::set_script(
                         self.lua(),
                         wrapper,
@@ -135,6 +148,61 @@ impl Loader<'_> {
             .map(str::to_string)
     }
 
+    /// 3.4.x's `method="Name"`: the handler calls `self:Name(...)`, looked up at each call.
+    fn method_handler(&mut self, method: &str, name: &str, dbg: &str) -> Option<Function> {
+        let made = self
+            .lua()
+            .load(
+                "local method = ... return function(self, ...) return self[method](self, ...) end",
+            )
+            .set_name(format!("*:{name}"))
+            .call::<Function>(method);
+        match made {
+            Ok(f) => Some(f),
+            Err(e) => {
+                self.report_error(format!("{dbg}: <{name} method>: {e}"), &e);
+                None
+            }
+        }
+    }
+
+    /// 3.4.x's `inherit="prepend"|"append"`: `new` runs before or after the handler the frame
+    /// already has from its templates.
+    fn chain_handler(
+        &mut self,
+        wrapper: &Table,
+        name: &str,
+        order: &str,
+        new: Option<Function>,
+        dbg: &str,
+    ) -> Option<Function> {
+        let old = wrapper
+            .call_method::<Option<Function>>("GetScript", name)
+            .ok()
+            .flatten();
+        let (old, new) = match (old, new) {
+            (Some(old), Some(new)) => (old, new),
+            (old, new) => return new.or(old),
+        };
+        let (first, second) = if order.eq_ignore_ascii_case("prepend") {
+            (new, old)
+        } else {
+            (old, new)
+        };
+        let made = self
+            .lua()
+            .load("local a, b = ... return function(...) a(...) return b(...) end")
+            .set_name(format!("*:{name}"))
+            .call::<Function>((first, second));
+        match made {
+            Ok(f) => Some(f),
+            Err(e) => {
+                self.report_error(format!("{dbg}: <{name} inherit>: {e}"), &e);
+                None
+            }
+        }
+    }
+
     /// 3.3.5a's `function="Name"` (`0x490009`): `_G[Name]`, read raw (`0x84e600`) once at load,
     /// is the handler and the body is unused. A nil logs `"Frame %s: Unknown function %s in
     /// element %s"` (`0x9eb7f0`) and clears the handler. Deviation: a non-function value, which
@@ -145,7 +213,14 @@ impl Loader<'_> {
         name: &str,
         owner: &str,
     ) -> Option<Function> {
-        match self.lua().globals().raw_get::<mlua::Value>(global) {
+        // A Classic `function=` reads the Classic environment.
+        let found = if self.classic {
+            crate::script::classic_api::environment(self.lua())
+                .and_then(|env| env.get::<mlua::Value>(global))
+        } else {
+            self.lua().globals().raw_get::<mlua::Value>(global)
+        };
+        match found {
             Ok(mlua::Value::Function(f)) => Some(f),
             _ => {
                 self.report.warnings.push(format!(
@@ -174,11 +249,8 @@ impl Loader<'_> {
             return None;
         }
         let cache = self.handler_cache();
-        let classic = self
-            .addon
-            .map(|(n, _)| n)
-            .filter(|n| crate::script::classic_api::wants(self.lua(), n));
-        let key = format!("{}\0{}\0{name}\0{body}", handler.taint, classic.is_some());
+        let classic = self.classic;
+        let key = format!("{}\0{classic}\0{name}\0{body}", handler.taint);
         if let Some(f) = cache
             .as_ref()
             .and_then(|c| c.raw_get::<Option<Function>>(key.as_str()).ok().flatten())
@@ -192,9 +264,11 @@ impl Loader<'_> {
             .load(source.as_str())
             .set_name(format!("*:{name}"))
             .set_mode(mlua::ChunkMode::Text);
-        let loaded = match classic {
-            Some(addon) => crate::script::classic_api::seat(self.lua(), loaded, addon),
-            None => Ok(loaded),
+        let loaded = if classic {
+            crate::script::classic_api::environment(self.lua())
+                .map(|env| loaded.set_environment(env))
+        } else {
+            Ok(loaded)
         };
         let compiled = loaded
             .and_then(|chunk| chunk.into_function())

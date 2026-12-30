@@ -1,0 +1,36 @@
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+    <!-- The 3.4.3 templates 3.3.5a does not ship; their mixins are in classic_menu.lua. -->
+    <Frame name="UIDropDownCustomMenuEntryTemplate" enableMouse="true" hidden="true" mixin="UIDropDownCustomMenuEntryMixin" virtual="true">
+        <Scripts>
+            <OnEnter method="OnEnter"/>
+            <OnLeave method="OnLeave"/>
+        </Scripts>
+    </Frame>
+    <Slider name="UnitPopupSliderTemplate" orientation="HORIZONTAL" enableMouse="true" mixin="PropertyBindingMixin, PropertySliderMixin, UnitPopupSliderMixin" virtual="true">
+        <Size x="144" y="17"/>
+        <Backdrop bgFile="Interface\Buttons\UI-SliderBar-Background" edgeFile="Interface\Buttons\UI-SliderBar-Border" tile="true">
+            <EdgeSize><AbsValue val="8"/></EdgeSize>
+            <TileSize><AbsValue val="8"/></TileSize>
+            <BackgroundInsets><AbsInset left="3" right="3" top="6" bottom="6"/></BackgroundInsets>
+        </Backdrop>
+        <Scripts>
+            <OnValueChanged method="OnValueChanged"/>
+            <OnEvent method="OnEvent"/>
+            <OnEnter method="OnEnter"/>
+            <OnLeave method="OnLeave"/>
+        </Scripts>
+        <ThumbTexture file="Interface\Buttons\UI-SliderBar-Button-Horizontal">
+            <Size x="32" y="32"/>
+        </ThumbTexture>
+    </Slider>
+    <Frame name="PropertyFontStringTemplate" mixin="PropertyBindingMixin, PropertyFontStringMixin" virtual="true">
+        <Layers>
+            <Layer level="ARTWORK">
+                <FontString parentKey="Text" inherits="GameFontHighlightSmall" justifyH="RIGHT" justifyV="MIDDLE" setAllPoints="true"/>
+            </Layer>
+        </Layers>
+        <Scripts>
+            <OnEvent method="OnEvent"/>
+        </Scripts>
+    </Frame>
+</Ui>
