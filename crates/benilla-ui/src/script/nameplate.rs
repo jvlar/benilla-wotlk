@@ -212,6 +212,10 @@ struct Plate {
     damage_ms: i32,
     /// The cast bar's run, kept by the plate across a release and the next bind.
     cast: CastRun,
+    /// `NAME_PLATE_CREATED` has named this frame.
+    created: bool,
+    /// `NAME_PLATE_UNIT_ADDED` has named its unit, and no `REMOVED` since.
+    added: bool,
 }
 
 /// The plate's cast bar run (`[plate+0x2f4]` casting, `+0x2f5` channeling, `+0x2fc` fade), kept
@@ -282,6 +286,13 @@ pub(crate) struct NamePlates {
     step_ms: i32,
     /// This sync's elapsed seconds, the cast bar's step (`0x98eb5d`-`0x98edfe`).
     step_secs: f32,
+    /// Each slot's unit, 0 for none: `nameplateN` names slot N-1 ([`Self::tokens`]).
+    units: Vec<u64>,
+    /// The VM has a Classic environment ([`super::classic_api`]): the `nameplateN` tokens
+    /// resolve and the plate events fire.
+    pub(crate) classic: bool,
+    /// The Classic addons' frames, the only ones the plate events and tokens reach.
+    pub(crate) classic_frames: crate::widget::HandleMap<FrameHandle, ()>,
 }
 
 impl Default for NamePlates {
@@ -301,7 +312,108 @@ impl Default for NamePlates {
             clock: None,
             step_ms: 0,
             step_secs: 0.0,
+            units: Vec::new(),
+            classic: false,
+            classic_frames: crate::widget::HandleMap::default(),
         }
+    }
+}
+
+impl NamePlates {
+    /// The `nameplateN` table the token resolver reads; `None` outside a Classic VM, where the
+    /// text stays a name to look up.
+    pub(crate) fn tokens(&self) -> Option<&[u64]> {
+        self.classic.then_some(self.units.as_slice())
+    }
+
+    /// The token of `guid`'s plate, once `NAME_PLATE_UNIT_ADDED` has named it.
+    pub(crate) fn token_of(&self, guid: u64) -> Option<String> {
+        let &slot = self.assigned.get(&guid)?;
+        (self.classic && self.plates[slot].added).then(|| token(slot))
+    }
+
+    /// The added plates' frames, in token order.
+    pub(crate) fn added_frames(&self) -> Vec<FrameHandle> {
+        self.plates
+            .iter()
+            .filter(|p| p.added)
+            .map(|p| p.frame)
+            .collect()
+    }
+
+    /// `guid`'s plate frame, once added.
+    pub(crate) fn added_frame(&self, guid: u64) -> Option<FrameHandle> {
+        let plate = &self.plates[*self.assigned.get(&guid)?];
+        plate.added.then_some(plate.frame)
+    }
+}
+
+fn token(slot: usize) -> String {
+    format!("nameplate{}", slot + 1)
+}
+
+/// The field 3.4.x keeps on a plate frame.
+const UNIT_TOKEN_FIELD: &str = "namePlateUnitToken";
+
+/// Name the plate's unit to the Classic frames, once: `NAME_PLATE_CREATED(frame)` for a frame not
+/// yet named, then `NAME_PLATE_UNIT_ADDED(token)`, the token already resolving.
+fn announce_added(lua: &mlua::Lua, slot: usize) {
+    let (id, created) = {
+        let mut model = crate::script::model_mut_of(lua);
+        if !model.nameplates.classic {
+            return;
+        }
+        let quiet = model.epoch();
+        let plate = &mut model.nameplates.plates[slot];
+        if plate.added || plate.last.is_none() {
+            return;
+        }
+        plate.added = true;
+        let created = !std::mem::replace(&mut plate.created, true);
+        let frame = plate.frame;
+        let id = model.frame_id(frame);
+        model.set_epoch(quiet);
+        (id, created)
+    };
+    let announce = || -> mlua::Result<()> {
+        let frame = crate::script::object::frame_wrapper(lua, id)?;
+        if created {
+            let args = [mlua::Value::Table(frame.clone())];
+            super::event::fire_classic_event(lua, "NAME_PLATE_CREATED", &args);
+        }
+        let token = lua.create_string(token(slot))?;
+        frame.raw_set(UNIT_TOKEN_FIELD, token.clone())?;
+        let args = [mlua::Value::String(token)];
+        super::event::fire_classic_event(lua, "NAME_PLATE_UNIT_ADDED", &args);
+        Ok(())
+    };
+    if let Err(e) = announce() {
+        crate::script::model_mut_of(lua).record_lua_error(&e);
+    }
+}
+
+/// `NAME_PLATE_UNIT_REMOVED(token)` for an added plate about to be released, its token still
+/// resolving.
+fn announce_removed(lua: &mlua::Lua, slot: usize) {
+    let id = {
+        let mut model = crate::script::model_mut_of(lua);
+        let quiet = model.epoch();
+        let plate = &mut model.nameplates.plates[slot];
+        if !std::mem::replace(&mut plate.added, false) {
+            return;
+        }
+        let frame = plate.frame;
+        let id = model.frame_id(frame);
+        model.set_epoch(quiet);
+        id
+    };
+    let announce = || -> mlua::Result<()> {
+        let args = [mlua::Value::String(lua.create_string(token(slot))?)];
+        super::event::fire_classic_event(lua, "NAME_PLATE_UNIT_REMOVED", &args);
+        crate::script::object::frame_wrapper(lua, id)?.raw_set(UNIT_TOKEN_FIELD, mlua::Value::Nil)
+    };
+    if let Err(e) = announce() {
+        crate::script::model_mut_of(lua).record_lua_error(&e);
     }
 }
 
@@ -562,6 +674,10 @@ impl UiScript {
     /// The unit's plate back to the pool, hidden, for the next sync to bind afresh (`0x725840`): its slot freed (`0x725865`), the plate hidden (`0x725870`).
     pub fn release_nameplate(&mut self, key: u64) {
         let lua = self.lua();
+        let slot = self.model_ref().nameplates.assigned.get(&key).copied();
+        if let Some(slot) = slot {
+            announce_removed(lua, slot);
+        }
         let effects = {
             let mut model = crate::script::model_mut_of(lua);
             let Some(i) = model.nameplates.assigned.remove(&key) else {
@@ -736,12 +852,19 @@ fn walk_plates(
     };
     let mut moved = false;
     for slot in 0..pool {
+        let gone = {
+            let model = lua
+                .app_data_ref::<crate::script::ModelCell>()
+                .expect("model app_data");
+            let plate = &model.nameplates.plates[slot];
+            plate.key().filter(|_| plate.visited != stamp)
+        };
+        let Some(key) = gone else {
+            continue;
+        };
+        announce_removed(lua, slot);
         let effects = {
             let mut model = crate::script::model_mut_of(lua);
-            let plate = &model.nameplates.plates[slot];
-            let Some(key) = plate.key().filter(|_| plate.visited != stamp) else {
-                continue;
-            };
             model.nameplates.assigned.remove(&key);
             let mut effects = SyncEffects::default();
             Plate::retire(&mut model, slot, &mut effects);
@@ -764,11 +887,21 @@ fn walk_plates(
                 }
                 step
             };
+            let slot = step.slot;
             // A plate nothing moved on owes nothing: one borrow for it.
             if step.fresh || step.health || step.feed || step.cast_step {
                 finish_step(lua, step, state);
             }
+            announce_added(lua, slot);
             continue;
+        }
+        let slot = crate::script::model_mut_of(lua)
+            .nameplates
+            .assigned
+            .get(&visit.key)
+            .copied();
+        if let Some(slot) = slot {
+            announce_removed(lua, slot);
         }
         let effects = {
             let mut model = crate::script::model_mut_of(lua);
@@ -818,6 +951,11 @@ fn bind_and_drive(
                 model.nameplates.plates.len() - 1
             });
             model.nameplates.assigned.insert(state.key, i);
+            model
+                .nameplates
+                .units
+                .resize(model.nameplates.plates.len(), 0);
+            model.nameplates.units[i] = state.key;
             visual = true;
             i
         }
@@ -1014,6 +1152,8 @@ impl Plate {
             laid_out: None,
             damage_ms: 0,
             cast: CastRun::default(),
+            created: false,
+            added: false,
         }
     }
 
@@ -1685,6 +1825,9 @@ impl Plate {
     /// as the same Lua object addons key their per-plate state by. A focused plate drops the focus
     /// with no lose step (`0x72584d`-`0x725855`), so its glow and highlight layer stay as they were.
     fn retire(model: &mut Model, i: usize, effects: &mut SyncEffects) {
+        if let Some(unit) = model.nameplates.units.get_mut(i) {
+            *unit = 0;
+        }
         if model.nameplates.plates[i].last.is_none() {
             return;
         }

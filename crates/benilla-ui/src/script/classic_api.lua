@@ -1011,6 +1011,7 @@ end
 local function adopt(frame)
 	if frames[frame] then return end
 	frames[frame] = { events = {}, register = natives.RegisterEvent }
+	N.classic_frame(frame)
 	for method, func in pairs(FrameEvents) do frame[method] = func end
 end
 N.adopter(adopt)
@@ -1234,6 +1235,20 @@ def("C_Spell", {
 		schedule(0, function() raise("SPELL_DATA_LOAD_RESULT", id, G.GetSpellInfo(id) ~= nil) end)
 	end,
 })
+
+-- ── Nameplates ──────────────────────────────────────────────────────────────────────────────
+
+-- The "nameplateN" tokens and the NAME_PLATE_* events are native (nameplate.rs). 3.4.3 has no
+-- count call, and its plate's `UnitFrame` child has no 3.3.5a counterpart.
+def("C_NamePlate", {
+	GetNamePlates = function() return N.plates() end,
+	GetNamePlateForUnit = function(unit) return N.plate(unit) end,
+})
+-- An aura's caster may be a unit only a nameplate names.
+for _, verb in ipairs({ "UnitAura", "UnitBuff", "UnitDebuff" }) do
+	local shaped = env[verb]
+	def(verb, function(...) return N.classic_call(shaped, ...) end)
+end
 
 -- ── The hub ─────────────────────────────────────────────────────────────────────────────────
 

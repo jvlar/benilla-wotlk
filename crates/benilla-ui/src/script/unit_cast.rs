@@ -46,20 +46,38 @@ impl super::UiScript {
             all.extend(args.iter().cloned());
             self.fire_event(event, all);
         }
+        self.fire_plate_unit_event(guid, event, args);
+    }
+
+    /// [`Self::fire_unit_event`]'s `nameplateN`, which only Classic addons' frames hear.
+    fn fire_plate_unit_event(&mut self, guid: u64, event: &str, args: Vec<ScriptValue>) {
+        let Some(token) = self.model_ref().nameplates.token_of(guid) else {
+            return;
+        };
+        let lua = self.lua();
+        let values: mlua::Result<Vec<Value>> = std::iter::once(ScriptValue::Str(token))
+            .chain(args)
+            .map(|a| a.into_lua(lua))
+            .collect();
+        match values {
+            Ok(values) => super::event::fire_classic_event(lua, event, &values),
+            Err(e) => self.push_error(e),
+        }
     }
 
     /// A unit field's script watch (`0x60c240`, `0x60c280`): it exists only while the unit is
     /// registered (`0x614190`, `0x720960`): our player, our pet, a party or raid member or its pet,
     /// the target, the focus or an arena opponent. Then `event` goes to every token naming it, as
     /// [`Self::fire_unit_event`]; a unit only `"npc"`, `"bossN"` or `"mouseover"` names fires nothing.
+    /// A unit with a plate is heard under `nameplateN` either way, as 3.4.x hears it.
     pub fn fire_watch_event(&mut self, guid: u64, event: &str) {
         let tokens = self.model_ref().tokens().tokens_naming(guid);
-        if !tokens.iter().any(|t| registers_its_unit(t)) {
-            return;
+        if tokens.iter().any(|t| registers_its_unit(t)) {
+            for token in tokens {
+                self.fire_event(event, vec![ScriptValue::Str(token)]);
+            }
         }
-        for token in tokens {
-            self.fire_event(event, vec![ScriptValue::Str(token)]);
-        }
+        self.fire_plate_unit_event(guid, event, Vec::new());
     }
 }
 

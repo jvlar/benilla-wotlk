@@ -34,7 +34,7 @@ mod model_clock;
 mod modelframe;
 mod movable;
 mod name_targets;
-mod nameplate;
+pub(crate) mod nameplate;
 mod numeric_shape_gate;
 mod object_model;
 mod player_state;

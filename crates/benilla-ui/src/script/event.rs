@@ -41,6 +41,37 @@ pub(super) fn fire_all_event_listeners(lua: &Lua, event: &str, args: &[ScriptVal
     }
 }
 
+/// An event only Classic addons' frames get ([`super::classic_api`]): the listeners in
+/// registration order, then the all-events frames. The stock UI and 3.3.5a addons never see it.
+pub(super) fn fire_classic_event(lua: &Lua, event: &str, args: &[Value]) {
+    let ids: Vec<u32> = {
+        let mut model = crate::script::model_mut_of(lua);
+        let quiet = model.epoch();
+        let listed = model
+            .event_to_frames
+            .get(event)
+            .map_or(&[][..], Vec::as_slice);
+        let all = model
+            .all_event_frames
+            .iter()
+            .filter(|h| !listed.contains(h));
+        let handles: Vec<FrameHandle> = listed
+            .iter()
+            .chain(all)
+            .filter(|h| model.nameplates.classic_frames.contains_key(h))
+            .copied()
+            .collect();
+        let ids = handles.into_iter().map(|h| model.frame_id(h)).collect();
+        model.set_epoch(quiet);
+        ids
+    };
+    for id in ids {
+        if let Err(e) = fire(lua, id, "OnEvent", Some(event), args.to_vec()) {
+            crate::script::model_mut_of(lua).record_lua_error(&e);
+        }
+    }
+}
+
 /// Fire a frame's `OnEvent` (both conventions) with the given args.
 pub(super) fn fire_event_handler(
     lua: &Lua,
