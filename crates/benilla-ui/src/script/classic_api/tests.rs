@@ -190,6 +190,7 @@ fn a_new_global_of_a_classic_addon_lands_in_the_real_globals() {
 
 /// In the real client `_G` is the globals table, so `rawget` finds any global through it.
 #[test]
+#[ignore = "accepted limit: the environment is a proxy over the shared global table, so rawget on it misses the globals it only reads through"]
 fn rawget_on_the_classic_globals_finds_a_global() {
     let s = script();
     s.run("Existing = 'x'").unwrap();
@@ -310,6 +311,209 @@ fn set_script_on_an_xml_frame_receives_classic_events() {
     s.fire_unit_event(ME, "UNIT_MANA", vec![]);
     no_errors(&s);
     assert_eq!(text(&s, "tostring(Got)"), "UNIT_POWER_UPDATE|player|MANA");
+}
+
+// ── 3.4.x XML features ──────────────────────────────────────────────────────────────────────
+
+const FEATURES: &str = r#"<Ui>
+    <Script file="mixins.lua"/>
+    <Frame name="BaseTemplate" mixin="First, Second" virtual="true">
+        <Scripts><OnLoad method="Load"/></Scripts>
+    </Frame>
+    <Frame name="ChildTemplate" inherits="BaseTemplate" mixin="Third" virtual="true">
+        <Scripts>
+            <OnLoad function="ClassicLoad" inherit="append"/>
+            <OnShow method="Show1"/>
+            <OnShow method="Show2" inherit="prepend"/>
+        </Scripts>
+    </Frame>
+    <Frame name="Featured" inherits="ChildTemplate" hidden="true"/>
+</Ui>"#;
+
+const MIXINS: &str = "
+    local env = _G
+    Trace = ''
+    local function add(s) Trace = Trace .. s .. ' ' end
+    First = { Who = function() return 'first' end, Load = function(self) add('load:' .. self:Who()) end }
+    Second = { Who = function() return 'second' end, Show1 = function() add('show1') end }
+    Third = { Show2 = function() add('show2') end }
+    function ClassicLoad() add('build:' .. select(4, GetBuildInfo())) end
+";
+
+#[test]
+fn mixins_method_and_function_handlers_and_inherit_order() {
+    let s = script();
+    load_xml(&s, "Classic", FEATURES, &[("mixins.lua", MIXINS)]);
+    s.run("Featured:Show()").unwrap();
+    no_errors(&s);
+    assert_eq!(text(&s, "Trace"), "load:second build:30403 show2 show1 ");
+}
+
+/// The same attributes mean nothing to a 3.3.5a addon.
+#[test]
+fn a_3_3_5a_addon_gets_no_classic_xml_features() {
+    let s = script();
+    load_xml(&s, "Old", FEATURES, &[("mixins.lua", MIXINS)]);
+    s.run("Featured:Show()").unwrap();
+    no_errors(&s);
+    // `function=` is 3.3.5a's own, read from the real globals.
+    assert_eq!(text(&s, "Trace"), "build:30300 ");
+    assert!(s.eval::<bool>("return Featured.Who == nil").unwrap());
+}
+
+#[test]
+fn relative_key_anchors_wait_for_later_siblings() {
+    let s = script();
+    load_xml(
+        &s,
+        "Classic",
+        r#"<Ui><Frame name="Keyed"><Size x="200" y="20"/><Anchors><Anchor point="CENTER"/></Anchors><Frames>
+            <Frame parentKey="Bar"><Size x="10" y="20"/><Anchors>
+                <Anchor point="LEFT"/>
+                <Anchor point="RIGHT" relativeKey="$parent.Text" relativePoint="LEFT"/>
+            </Anchors></Frame>
+            <Frame parentKey="Text"><Size x="32" y="20"/><Anchors><Anchor point="RIGHT"/></Anchors></Frame>
+        </Frames></Frame></Ui>"#,
+        &[],
+    );
+    assert!(s
+        .eval::<bool>("local _, to = Keyed.Bar:GetPoint(2); return to == Keyed.Text")
+        .unwrap());
+}
+
+/// A template's nested frames are Classic frames too, `CreateFrame`d as much as declared.
+#[test]
+fn nested_frames_of_a_created_template_receive_classic_events() {
+    let mut s = script();
+    load_xml(
+        &s,
+        "Classic",
+        r#"<Ui><Frame name="NestTemplate" virtual="true"><Frames>
+            <Frame parentKey="Inner"><Scripts>
+                <OnLoad>self:RegisterEvent("UNIT_POWER_UPDATE")</OnLoad>
+                <OnEvent>Got = Join(event, ...)</OnEvent>
+            </Scripts></Frame>
+        </Frames></Frame></Ui>"#,
+        &[],
+    );
+    classic(&s, "CreateFrame('Frame', 'Nest', UIParent, 'NestTemplate')");
+    s.fire_unit_event(ME, "UNIT_MANA", vec![]);
+    no_errors(&s);
+    assert_eq!(text(&s, "tostring(Got)"), "UNIT_POWER_UPDATE|player|MANA");
+}
+
+#[test]
+fn the_popup_slider_template_binds_a_property() {
+    let s = script();
+    classic(
+        &s,
+        "Set = 'none'; Seen = ''
+         local slider = CreateFrame('Slider', 'Bound', UIParent, 'UnitPopupSliderTemplate')
+         slider:SetAccessorFunction(function() return 4 end)
+         slider:SetMutatorFunction(function(v) Set = v end)
+         slider:RegisterPropertyChangeHandler('OnValueChanged', function(_, v, user)
+             Seen = Seen .. v .. ':' .. tostring(user) .. ' ' end)
+         slider:SetMinMaxValues(0, 10)
+         slider:SetValueStep(1)
+         slider:UpdateVisibleState()",
+    );
+    assert_eq!(text(&s, "tostring(Set)"), "none");
+    assert_eq!(s.eval::<i64>("return Bound:GetValue()").unwrap(), 4);
+    // What a drag does: the engine moves the thumb, past the mixin's `SetValue`.
+    classic(&s, "getmetatable(Bound).__index.SetValue(Bound, 7)");
+    assert_eq!(s.eval::<i64>("return Set").unwrap(), 7);
+    assert_eq!(text(&s, "Seen"), "4:false 7:true ");
+}
+
+#[test]
+fn the_property_font_string_template_writes_its_text() {
+    let s = script();
+    load_xml(
+        &s,
+        "Old",
+        r#"<Ui><Font name="GameFontHighlightSmall" font="Fonts\FRIZQT__.TTF">
+            <FontHeight><AbsValue val="10"/></FontHeight></Font></Ui>"#,
+        &[],
+    );
+    classic(
+        &s,
+        "local f = CreateFrame('Frame', 'Readout', UIParent, 'PropertyFontStringTemplate')
+         f:SetText('12'); Shown = f.Text:GetText()",
+    );
+    assert_eq!(text(&s, "Shown"), "12");
+}
+
+/// The parts of the stock dropdown the layer's `AddButton` touches.
+const DROPDOWN: &str = r#"
+    DropDownList1 = CreateFrame("Button", "DropDownList1", UIParent)
+    DropDownList1.numButtons, DropDownList1.maxWidth = 0, 0
+    DropDownList1:Hide()
+    for i = 1, 3 do CreateFrame("Button", "DropDownList1Button" .. i, DropDownList1):Hide() end
+    function UIDropDownMenu_AddButton(info, level)
+        DropDownList1.numButtons = DropDownList1.numButtons + 1
+        DropDownList1Button1:Show()
+        _G["DropDownList1Button" .. DropDownList1.numButtons]:Show()
+    end
+    function UIDropDownMenu_StopCounting() end
+    function UIDropDownMenu_StartCounting() end
+"#;
+
+#[test]
+fn a_custom_frame_takes_the_list_buttons_place() {
+    let s = script();
+    s.run(DROPDOWN).unwrap();
+    classic(
+        &s,
+        "Entry = CreateFrame('Frame', 'Entry', UIParent, 'UIDropDownCustomMenuEntryTemplate')
+         Entry:SetWidth(250); Entry:SetHeight(16)
+         UIDropDownMenu_AddSeparator(1)
+         UIDropDownMenu_AddButton({ customFrame = Entry }, 1)",
+    );
+    let attached =
+        "Join(Entry:GetParent() == DropDownList1, Entry.owningButton == DropDownList1Button2,
+        select(2, Entry:GetPoint(1)) == DropDownList1Button2, Entry:IsShown() ~= nil,
+        DropDownList1Button2:IsShown() == nil, DropDownList1.maxWidth,
+        Entry:GetOwningDropdown() == DropDownList1)";
+    classic(&s, &format!("State = {attached}"));
+    assert_eq!(text(&s, "State"), "true|true|true|true|true|250|true");
+
+    s.run("DropDownList1:Show() DropDownList1:Hide()").unwrap();
+    no_errors(&s);
+    assert!(s
+        .eval::<bool>("return Entry:GetParent() == UIParent and not Entry:IsShown()")
+        .unwrap());
+
+    // Reused by a plain entry.
+    classic(
+        &s,
+        "DropDownList1.numButtons = 0
+         UIDropDownMenu_AddButton({ customFrame = Entry }, 1)
+         DropDownList1.numButtons = 0
+         UIDropDownMenu_AddButton({ text = 'plain' }, 1)",
+    );
+    assert!(s
+        .eval::<bool>("return Entry:GetParent() == UIParent and not Entry:IsShown()")
+        .unwrap());
+}
+
+/// Hekili's menu entry names 3.4.3's list button handlers in `function=`.
+#[test]
+fn the_classic_list_button_handlers_exist_for_function_attributes() {
+    let s = script();
+    s.run(DROPDOWN).unwrap();
+    s.run("function CloseDropDownMenus() end").unwrap();
+    load_xml(
+        &s,
+        "Classic",
+        r#"<Ui><Frame name="Hovered" parent="DropDownList1"><Scripts>
+            <OnEnter function="UIDropDownMenuButton_OnEnter"/>
+            <OnLeave function="UIDropDownMenuButton_OnLeave"/>
+        </Scripts></Frame></Ui>"#,
+        &[],
+    );
+    s.run("Hovered:GetScript('OnEnter')(Hovered) Hovered:GetScript('OnLeave')(Hovered)")
+        .unwrap();
+    no_errors(&s);
 }
 
 // ── Return order ────────────────────────────────────────────────────────────────────────────

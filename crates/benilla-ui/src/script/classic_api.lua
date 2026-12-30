@@ -945,6 +945,15 @@ function FrameEvents:HookScript(script, hook)
 	state.handler = function(...) before(...) hook(...) end
 end
 
+-- What this `CreateFrame` does to a new frame, which the XML loader also does to the frames it
+-- makes for a Classic addon.
+local function adopt(frame)
+	if frames[frame] then return end
+	frames[frame] = { events = {}, register = natives.RegisterEvent }
+	for method, func in pairs(FrameEvents) do frame[method] = func end
+end
+N.adopter(adopt)
+
 -- Templates 3.3.5a does not ship. Its frames take a backdrop without BackdropTemplate.
 local templates = {
 	BackdropTemplate = noop,
@@ -974,8 +983,7 @@ def("CreateFrame", function(kind, name, parent, template, id)
 		template = #kept > 0 and table.concat(kept, ", ") or nil
 	end
 	local frame = nativeCreateFrame(kind, name, parent, template, id)
-	frames[frame] = { events = {}, register = natives.RegisterEvent }
-	for method, func in pairs(FrameEvents) do frame[method] = func end
+	adopt(frame)
 	if dress then for _, func in ipairs(dress) do func(frame) end end
 	return frame
 end)

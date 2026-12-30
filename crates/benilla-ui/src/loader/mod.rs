@@ -153,6 +153,8 @@ fn load_into_under_inner(
         report: LoadReport::default(),
         warned: HashSet::new(),
         deferred_anchors: Vec::new(),
+        classic: addon.is_some_and(|(n, _)| crate::script::classic_api::wants(lua, n)),
+        depth: 0,
     };
     loader.report.warnings.extend(doc.warnings.iter().cloned());
     loader.load_doc(doc);
@@ -222,6 +224,8 @@ pub fn apply_template(
         report: LoadReport::default(),
         warned: HashSet::new(),
         deferred_anchors: Vec::new(),
+        classic: false,
+        depth: 0,
     };
 
     let (own_name, parent_name) = loader.frame_names(wrapper);
@@ -304,6 +308,8 @@ pub fn apply_region_template(
         report: LoadReport::default(),
         warned: HashSet::new(),
         deferred_anchors: Vec::new(),
+        classic: false,
+        depth: 0,
     };
     let (own_name, parent_name) = loader.frame_names(region);
     let dbg = format!(
@@ -390,6 +396,11 @@ struct Loader<'a> {
     /// target built later waits here (`ClassTrainerFrameTemplates.xml:67` hangs the label off the
     /// highlight). Each `decorate` drains its own.
     pub(super) deferred_anchors: Vec<DeferredAnchor>,
+    /// Loading for a Classic addon, or building an element such an addon's template marked
+    /// ([`framexml::CLASSIC_MARK`]): the 3.4.x XML features apply.
+    pub(super) classic: bool,
+    /// How many [`Loader::decorate`] calls are on the stack.
+    pub(super) depth: u32,
 }
 
 /// One `SetPoint` held until its target exists.
@@ -398,6 +409,8 @@ pub(super) struct DeferredAnchor {
     /// A region wrapper (`call_region`) rather than a frame's (`call`).
     pub(super) region: bool,
     pub(super) args: (String, Option<String>, String, f32, f32),
+    /// A Classic `relativeKey=`, which names the target in `relativeTo`'s place.
+    pub(super) key: Option<String>,
     pub(super) dbg: String,
 }
 
@@ -550,6 +563,9 @@ impl Loader<'_> {
                         let mut stamped = el.clone();
                         if taint != 0 {
                             stamped.stamp_taint(taint);
+                        }
+                        if self.classic {
+                            stamped.mark_classic();
                         }
                         let model = self.model();
                         model
@@ -856,6 +872,13 @@ impl Loader<'_> {
         parent_name: &str,
         dbg_name: &str,
     ) {
+        let outer_classic = self.classic;
+        self.classic |= el.attr(framexml::CLASSIC_MARK).is_some();
+        self.depth += 1;
+        // Before anything reads or scripts it, a Classic frame takes its 3.4.x side.
+        if self.classic {
+            self.adopt_classic(el, wrapper, dbg_name);
+        }
         // This frame's deferred anchors drain before its OnLoad; a nested frame drains its own.
         let deferred_mark = self.deferred_anchors.len();
         // The load mark (`+0x130`): no show, hide or enable script runs on it until `<Frames>`.
@@ -952,6 +975,56 @@ impl Loader<'_> {
         if let Some(h) = loading {
             self.fire_onshow_after_load(h, dbg_name);
         }
+        self.depth -= 1;
+        self.classic = outer_classic;
+    }
+
+    /// What the Classic layer's `CreateFrame` does to a frame, then `mixin="A, B"`: each table of
+    /// the Classic environment copied onto the frame in order.
+    fn adopt_classic(&mut self, el: &Element, wrapper: &Table, dbg: &str) {
+        let env = match crate::script::classic_api::adopt(self.lua(), wrapper) {
+            Ok(env) => env,
+            Err(e) => {
+                self.report_error(format!("{dbg}: Classic frame: {e}"), &e);
+                return;
+            }
+        };
+        for name in el
+            .attr("mixin")
+            .into_iter()
+            .flat_map(framexml::inherit_names)
+        {
+            let copied = env.get::<Value>(name).and_then(|mixin| match mixin {
+                Value::Table(t) => t
+                    .pairs::<Value, Value>()
+                    .try_for_each(|pair| pair.and_then(|(k, v)| wrapper.set(k, v)))
+                    .map(|()| true),
+                _ => Ok(false),
+            });
+            match copied {
+                Ok(true) => {}
+                Ok(false) => self
+                    .report
+                    .warnings
+                    .push(format!("{dbg}: Couldn't find mixin: {name}")),
+                Err(e) => self.report_error(format!("{dbg}: mixin {name}: {e}"), &e),
+            }
+        }
+    }
+
+    /// The target of a `relativeKey="$parent.Key"` seen from `wrapper`.
+    fn relative_key_id(&self, wrapper: &Table, key: &str) -> Option<u32> {
+        let mut at = wrapper.clone();
+        for segment in key.split('.') {
+            at = if segment.eq_ignore_ascii_case("$parent") {
+                at.call_method::<Option<Table>>("GetParent", ())
+                    .ok()
+                    .flatten()?
+            } else {
+                at.get::<Option<Table>>(segment).ok().flatten()?
+            };
+        }
+        crate::script::object::decode_id(&at).ok()
     }
 
     /// `<Attributes><Attribute name type value/></Attributes>`: `type` defaults to `string`; `nil`,
@@ -1038,12 +1111,28 @@ impl Loader<'_> {
                     }
                 }
             }
-            None => None,
+            None => match d.key.as_deref() {
+                Some(key) => match self.relative_key_id(&d.wrapper, key) {
+                    Some(id) => Some(id),
+                    None if may_defer => {
+                        self.deferred_anchors.push(d);
+                        return;
+                    }
+                    None => {
+                        self.report
+                            .warnings
+                            .push(format!("{}: Couldn't find relative key: {key}", d.dbg));
+                        return;
+                    }
+                },
+                None => None,
+            },
         };
         let DeferredAnchor {
             wrapper,
             region,
             args: (point_str, _, rel_point_str, x, y),
+            key: _,
             dbg,
         } = d;
         let Some(point) = crate::script::object::point_from_str(&point_str) else {
@@ -1122,11 +1211,16 @@ impl Loader<'_> {
             if d.region && !regions.contains(&d.wrapper) {
                 regions.push(d.wrapper.clone());
             }
-            self.apply_anchor(d, false);
+            // A `relativeKey=` may name a sibling of an enclosing frame, not built yet.
+            let may_defer = d.key.is_some() && self.depth > 1;
+            self.apply_anchor(d, may_defer);
         }
         // A region whose every authored anchor missed its target is anchorless: it takes the
         // implicit anchor it was held back from.
         for wrapper in regions {
+            if self.region_anchor_deferred(&wrapper) {
+                continue;
+            }
             if let Err(e) =
                 crate::script::region::implicit_creation_anchor_lua(self.lua(), &wrapper)
             {

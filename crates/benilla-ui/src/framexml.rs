@@ -21,6 +21,15 @@ pub struct Element {
 }
 
 impl Element {
+    /// Mark a template as registered by the Classic layer or a Classic addon
+    /// ([`CLASSIC_MARK`]); `inherits=` expansion carries the mark to whatever inherits it.
+    pub(crate) fn mark_classic(&mut self) {
+        if self.attr(CLASSIC_MARK).is_none() {
+            self.attrs
+                .push((CLASSIC_MARK.to_string(), "true".to_string()));
+        }
+    }
+
     /// Stamp `taint` onto this element and every descendant (called once when a parsed XML
     /// template or instance enters the loader, before `inherits=` expansion merges templates).
     pub fn stamp_taint(&mut self, taint: u8) {
@@ -519,7 +528,12 @@ fn merge(base: &Element, over: &Element) -> Element {
             continue;
         }
         if let Some(slot) = attrs.iter_mut().find(|(ek, _)| ek.eq_ignore_ascii_case(k)) {
-            slot.1 = v.clone();
+            // `mixin=` names accumulate down the chain, each copied in turn.
+            if k.eq_ignore_ascii_case("mixin") {
+                slot.1 = format!("{}, {v}", slot.1);
+            } else {
+                slot.1 = v.clone();
+            }
         } else {
             attrs.push((k.clone(), v.clone()));
         }
@@ -553,6 +567,9 @@ pub fn inherits_node(tag: &str, inherits: &str) -> Element {
         taint: 0,
     }
 }
+
+/// The attribute [`Element::mark_classic`] sets.
+pub(crate) const CLASSIC_MARK: &str = "benilla:classic";
 
 /// What `$parent` expands to with no named ancestor: the literal `"Top"`.
 pub const DEFAULT_PARENT_NAME: &str = "Top";

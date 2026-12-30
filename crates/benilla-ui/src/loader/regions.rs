@@ -353,6 +353,10 @@ impl Loader<'_> {
                     wrapper: wrapper.clone(),
                     region: true,
                     args,
+                    key: anchor
+                        .attr("relativeKey")
+                        .filter(|_| self.classic && anchor.attr("relativeTo").is_none())
+                        .map(str::to_string),
                     dbg: dbg.to_string(),
                 };
                 // Deferred while the enclosing subtree has not built its target yet.

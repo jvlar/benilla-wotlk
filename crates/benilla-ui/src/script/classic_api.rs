@@ -12,6 +12,8 @@ use mlua::{Lua, MultiValue, Table, Value};
 
 /// The registry key of the one environment every Classic addon of a VM shares.
 const REG_ENV: &str = "benilla.classic_env";
+/// The registry key of the Lua layer's `adopt(frame)`.
+const REG_ADOPT: &str = "benilla.classic_adopt";
 
 /// The `## Interface` numbers of the WotLK Classic client, 3.4.0 up to the next expansion's.
 const CLASSIC_INTERFACES: std::ops::Range<u32> = 30400..40000;
@@ -65,8 +67,49 @@ fn source() -> String {
     include_str!("classic_api.lua").into()
 }
 
+/// The dropdown and slider half of the layer, read as [`source`] is, from
+/// `BENILLA_CLASSIC_MENU`.
+fn menu_source() -> String {
+    #[cfg(debug_assertions)]
+    if let Some(text) =
+        std::env::var_os("BENILLA_CLASSIC_MENU").and_then(|p| std::fs::read_to_string(p).ok())
+    {
+        return text;
+    }
+    include_str!("classic_menu.lua").into()
+}
+
+/// Register the 3.4.3 templates 3.3.5a does not ship.
+fn register_templates(lua: &Lua) -> mlua::Result<()> {
+    let doc = crate::framexml::parse(include_str!("classic_menu.xml"))
+        .map_err(|e| mlua::Error::runtime(format!("classic_menu.xml: {e}")))?;
+    let model = lua
+        .app_data_ref::<super::ModelCell>()
+        .expect("model app_data");
+    for item in doc.items {
+        if let crate::framexml::TopLevel::Template(mut el) = item {
+            let Some(name) = el.name().map(str::to_string) else {
+                continue;
+            };
+            el.mark_classic();
+            model.framexml_templates.borrow_mut().insert(name, el);
+        }
+    }
+    model.framexml_expanded_cache.borrow_mut().clear();
+    Ok(())
+}
+
+/// Give `frame` the Classic side the layer's `CreateFrame` gives its frames, and answer the
+/// environment.
+pub(crate) fn adopt(lua: &Lua, frame: &Table) -> mlua::Result<Table> {
+    let env = environment(lua)?;
+    lua.named_registry_value::<mlua::Function>(REG_ADOPT)?
+        .call::<()>(frame)?;
+    Ok(env)
+}
+
 /// The VM's Classic environment, built on first use.
-fn environment(lua: &Lua) -> mlua::Result<Table> {
+pub(crate) fn environment(lua: &Lua) -> mlua::Result<Table> {
     if let Some(env) = lua.named_registry_value::<Option<Table>>(REG_ENV)? {
         return Ok(env);
     }
@@ -75,6 +118,12 @@ fn environment(lua: &Lua) -> mlua::Result<Table> {
         .set_name("=classic_api")
         .set_mode(mlua::ChunkMode::Text)
         .call(natives(lua)?)?;
+    lua.load(menu_source())
+        .set_name("=classic_menu")
+        .set_mode(mlua::ChunkMode::Text)
+        .set_environment(env.clone())
+        .call::<()>(env.clone())?;
+    register_templates(lua)?;
     lua.set_named_registry_value(REG_ENV, env.clone())?;
     Ok(env)
 }
@@ -95,6 +144,13 @@ fn spell(lua: &Lua, args: &MultiValue, verb: &str) -> mlua::Result<Option<(u32, 
 /// What the Lua layer cannot read through a 3.3.5a verb.
 fn natives(lua: &Lua) -> mlua::Result<Table> {
     let n = lua.create_table()?;
+    // adopter(adopt): the layer hands over what its `CreateFrame` does to a new frame.
+    n.set(
+        "adopter",
+        lua.create_function(|lua, adopt: mlua::Function| {
+            lua.set_named_registry_value(REG_ADOPT, adopt)
+        })?,
+    )?;
     // spell(id | name[, rank] | slot, book) → id, isPet.
     n.set(
         "spell",
@@ -221,8 +277,11 @@ fn natives(lua: &Lua) -> mlua::Result<Table> {
     n.set(
         "form_spell",
         lua.create_function(|lua, i: usize| {
-            Ok(i.checked_sub(1)
-                .and_then(|i| super::shapeshift::forms(lua).get(i).map(|f| f.view.spell_id)))
+            Ok(i.checked_sub(1).and_then(|i| {
+                super::shapeshift::forms(lua)
+                    .get(i)
+                    .map(|f| f.view.spell_id)
+            }))
         })?,
     )?;
     Ok(n)
