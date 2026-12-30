@@ -28,6 +28,18 @@ fn with_cooldown<T>(
     }
 }
 
+/// The widget's `(start, duration)` in ms, zeros once run out, for 3.4.x's `GetCooldownTimes`
+/// ([`super::classic_api`]).
+pub(super) fn times(lua: &Lua, this: &Table) -> mlua::Result<(u32, u32)> {
+    with_cooldown(lua, this, |c| {
+        if c.flashing {
+            (0, 0)
+        } else {
+            (c.start_ms, c.duration_ms)
+        }
+    })
+}
+
 /// `GetTime()` in whole ms, the reference's tick count (`0x86ae20`), wrapping as a `u32` does.
 fn now_ms(model: &Model) -> u32 {
     (model.now * 1000.0) as u64 as u32

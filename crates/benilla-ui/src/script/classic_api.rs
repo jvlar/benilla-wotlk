@@ -375,6 +375,11 @@ fn natives(lua: &Lua) -> mlua::Result<Table> {
             }))
         })?,
     )?;
+    // cooldown(frame) → a Cooldown widget's start and duration in ms.
+    n.set(
+        "cooldown",
+        lua.create_function(|lua, frame: Table| super::cooldown_widget::times(lua, &frame))?,
+    )?;
     // file_id(path) → the FileDataID, or nil.
     n.set(
         "file_id",

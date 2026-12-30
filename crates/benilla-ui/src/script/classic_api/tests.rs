@@ -1328,3 +1328,49 @@ fn an_xml_frame_of_a_classic_addon_hears_the_plate_events() {
     assert_eq!(text(&s, "tostring(XmlPlatesGot)"), "nameplate1");
     assert_eq!(text(&s, "tostring(XmlOldGot)"), "nil");
 }
+
+// ── Addon messages, cooldown widgets ────────────────────────────────────────────────────────
+
+/// The sender carries the realm, own included, and `Ambiguate` takes it off as each context asks.
+#[test]
+fn an_addon_message_names_its_sender_with_the_realm() {
+    let mut s = script();
+    s.set_realm_name("My Own-Realm");
+    classic(
+        &s,
+        "local f = CreateFrame('Frame'); f:RegisterEvent('CHAT_MSG_ADDON')
+         f:SetScript('OnEvent', function(_, _, ...)
+             local sender = select(4, ...)
+             Got = Join(...) .. '>' .. Join(Ambiguate(sender, 'none'), Ambiguate(sender, 'short'))
+         end)",
+    );
+    old(
+        &s,
+        "local f = CreateFrame('Frame'); f:RegisterEvent('CHAT_MSG_ADDON')
+         f:SetScript('OnEvent', function(_, _, ...) OldGot = Join(...) end)",
+    );
+    for (sender, full, none) in [
+        ("Ann", "Ann-MyOwnRealm", "Ann"),
+        ("Bob-Other", "Bob-Other", "Bob-Other"),
+    ] {
+        let args = ["pre", "hi", "PARTY", sender].map(|a| ScriptValue::Str(a.into()));
+        s.fire_event("CHAT_MSG_ADDON", args.to_vec());
+        no_errors(&s);
+        let short = &sender[..3];
+        assert_eq!(text(&s, "Got"), format!("pre|hi|PARTY|{full}>{none}|{short}"));
+        assert_eq!(text(&s, "OldGot"), format!("pre|hi|PARTY|{sender}"));
+    }
+}
+
+#[test]
+fn a_cooldown_widget_answers_its_times_in_milliseconds() {
+    let s = script();
+    classic(
+        &s,
+        "local c = CreateFrame('Cooldown')
+         Before = c:GetCooldownDuration()
+         c:SetCooldown(2, 7.5)
+         After = Join(c:GetCooldownDuration(), c:GetCooldownTimes())",
+    );
+    assert_eq!(text(&s, "Join(Before, After)"), "0|7500|2000|7500");
+}

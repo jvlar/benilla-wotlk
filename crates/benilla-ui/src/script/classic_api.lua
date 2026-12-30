@@ -206,6 +206,12 @@ def("GetCurrentRegion", function() return 1 end)
 def("GetCurrentRegionName", function() return "US" end)
 def("GetServerTime", function() return time() end)
 def("GetNormalizedRealmName", function() return (GetRealmName():gsub("[%s%-]", "")) end)
+-- "Name-Realm" without its realm: always for "short", for the player's own realm otherwise.
+def("Ambiguate", function(fullName, context)
+	local name, realm = fullName:match("^([^%-]+)%-(.+)$")
+	if name and (context == "short" or realm == env.GetNormalizedRealmName()) then return name end
+	return fullName
+end)
 -- Classic keeps 3.3.5a's power 4 for a pet's happiness, and numbers combo points 14.
 def("Enum", {
 	PowerType = {
@@ -699,6 +705,8 @@ extend(nativeCreateFrame("Button"), {
 })
 extend(nativeCreateFrame("Cooldown"), {
 	Clear = function(self) self:SetCooldown(0, 0) end,
+	GetCooldownTimes = function(self) return N.cooldown(self) end,
+	GetCooldownDuration = function(self) return (select(2, N.cooldown(self))) end,
 	SetDrawBling = noop, SetDrawSwipe = noop, SetSwipeColor = noop, SetSwipeTexture = noop,
 	SetEdgeTexture = noop, SetHideCountdownNumbers = noop, SetUseCircularEdge = noop,
 })
@@ -841,6 +849,13 @@ end
 shapes.UNIT_SPELLCAST_SENT = function(unit, _, _, target)
 	local spell = N.event_spell()
 	return unit, target, castGUID(spell, 0), spell
+end
+-- 3.4.x names a sender with the realm, the player's own included.
+shapes.CHAT_MSG_ADDON = function(prefix, message, channel, sender, ...)
+	if sender and sender ~= "" and not sender:find("-", 1, true) then
+		sender = sender .. "-" .. env.GetNormalizedRealmName()
+	end
+	return prefix, message, channel, sender, ...
 end
 shapes.UI_ERROR_MESSAGE = function(message) return 0, message end
 shapes.UI_INFO_MESSAGE = function(message) return 0, message end
