@@ -356,6 +356,7 @@ fn start_heal(s: &mut UiScript, cast_count: u8) {
         ME,
         false,
         Some(UnitCast {
+            spell_id: 2050,
             name: "Lesser Heal".into(),
             rank: "Rank 1".into(),
             text: "Lesser Heal".into(),

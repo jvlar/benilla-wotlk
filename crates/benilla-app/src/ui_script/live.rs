@@ -646,6 +646,10 @@ impl LiveState for LiveView<'_, '_> {
         Some((line.title, who.text_or_none()))
     }
 
+    fn unit_entry(&self, guid: u64) -> Option<u32> {
+        self.unit(guid)?.object_entry()
+    }
+
     fn unit_reach(&self, guid: u64) -> Option<Option<benilla_ui::script::UnitReach>> {
         self.unit_live.reach(guid)
     }

@@ -127,7 +127,7 @@ use chain_beam::{simulate_chain_beams, spawn_chain_beams, ChainHopLists, ChainLo
 // `equip_slot` is the one InventoryType → slot table; the dressing room places items by it.
 pub(crate) use attach::{equip_slot, BodyPartsDesc};
 pub(crate) use equipment::{BoneAttach, Equipment, LocalWornDisplay};
-pub(crate) use equipment::{ItemDisplays, FALLBACK_ITEM_ICON};
+pub(crate) use equipment::{item_icons, ItemDisplays, FALLBACK_ITEM_ICON};
 // For the `WOW_DRESS_CENSUS` instrument: what a body wears against what it resolved.
 pub(crate) use equipment::{attach_id, DressKey, HeldAttached, ATTACH_SLOT_NAMES};
 pub(crate) use equipment::{hide_nocked_ammo, show_nocked_ammo, ItemIdleRoll};

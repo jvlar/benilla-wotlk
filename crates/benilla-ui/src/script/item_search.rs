@@ -268,7 +268,7 @@ pub(super) fn use_spell(model: &Model, item_id: u32) -> Option<u32> {
 }
 
 /// The item's use spell, as `GetItemSpell` picks it.
-fn item_range_spell(lua: &Lua, item: &Value) -> mlua::Result<Option<u32>> {
+pub(super) fn item_range_spell(lua: &Lua, item: &Value) -> mlua::Result<Option<u32>> {
     let model = lua
         .app_data_ref::<crate::script::ModelCell>()
         .expect("model app_data");

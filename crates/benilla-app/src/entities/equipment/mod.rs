@@ -122,6 +122,11 @@ impl ItemDisplays {
         self.item_dbc.get(&entry).map(|r| self.icon(r.display))
     }
 
+    /// Every `Item.dbc` row's art, for a VM to hold; the session's own first lookups stay unmade.
+    pub(crate) fn dbc_icons(&self) -> HashMap<u32, String> {
+        item_icons(&self.item_dbc, &self.catalog)
+    }
+
     /// A visible item's display (`0x758e50`): the cached record's, else the `Item.dbc` row's by
     /// entry, else 0.
     pub(crate) fn visible_display(&self, cached: Option<u32>, entry: u32) -> u32 {
@@ -138,6 +143,22 @@ impl ItemDisplays {
             crate::creature_anim::spell_visual::low_violence(),
         )
     }
+}
+
+/// The art of every row of `items`, by item.
+pub(crate) fn item_icons(
+    items: &HashMap<u32, benilla_formats::ItemDbcRow>,
+    catalog: &ItemDisplayCatalog,
+) -> HashMap<u32, String> {
+    let low = crate::creature_anim::spell_visual::low_violence();
+    let mut art = HashMap::new();
+    items
+        .iter()
+        .map(|(&id, r)| {
+            let icon = inventory_art(&mut art, r.display, catalog.get(r.display), low);
+            (id, icon)
+        })
+        .collect()
 }
 
 /// The item art lookup (`0x70a910`): a cached art as it is, else the row's violence pick, cached;

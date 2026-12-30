@@ -438,18 +438,27 @@ impl Loader<'_> {
             .set_name(&name)
             .set_mode(mlua::ChunkMode::Text);
         match self.addon {
-            Some((addon_name, addon_table)) => loaded.call::<()>((addon_name, addon_table.clone())),
+            Some((addon_name, addon_table)) => {
+                crate::script::classic_api::seat(self.lua, loaded, addon_name)?
+                    .call::<()>((addon_name, addon_table.clone()))
+            }
             None => loaded.exec(),
         }
     }
 
     /// Run a chunk under a complete chunk name, for a producer whose name is not a path.
     fn run_named(&self, chunk: &[u8], name: &str) -> mlua::Result<()> {
-        self.lua
+        let loaded = self
+            .lua
             .load(chunk)
             .set_name(name)
-            .set_mode(mlua::ChunkMode::Text)
-            .exec()
+            .set_mode(mlua::ChunkMode::Text);
+        match self.addon {
+            Some((addon_name, _)) => {
+                crate::script::classic_api::seat(self.lua, loaded, addon_name)?.exec()
+            }
+            None => loaded.exec(),
+        }
     }
 
     fn model(&self) -> crate::script::ModelGuard<'_> {

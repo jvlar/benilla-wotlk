@@ -185,6 +185,14 @@ impl<R: CallReads + ?Sized> SpellInfoSource for Answers<'_, R> {
         )
     }
 
+    fn spell_base_cooldown(&self, spell_id: u32) -> Option<(u32, u32)> {
+        let d = self.tables.spells.catalog.get(spell_id)?;
+        Some((
+            d.recovery_ms.max(d.category_recovery_ms),
+            d.start_recovery_ms,
+        ))
+    }
+
     fn spell_stat_effects(&self, spell_id: u32) -> Option<SpellStatEffects> {
         let d = self.tables.spells.catalog.get(spell_id)?;
         Some(SpellStatEffects {
@@ -416,6 +424,10 @@ impl SpellInfoSource for Installed {
         self.answers().spell_has_range(spell_id, pet)
     }
 
+    fn spell_base_cooldown(&self, spell_id: u32) -> Option<(u32, u32)> {
+        self.answers().spell_base_cooldown(spell_id)
+    }
+
     fn spell_stat_effects(&self, spell_id: u32) -> Option<SpellStatEffects> {
         self.answers().spell_stat_effects(spell_id)
     }
@@ -446,6 +458,9 @@ pub(crate) fn installed_spell_source(spells: Spells) -> Rc<dyn SpellInfoSource> 
 
 /// 12340's `GetSpellInfo(id)` reads the spell DBC during the UI load, before any view is lent.
 pub(crate) fn seed_spell_info_for_vm(world: &World, script: &mut UiScript) {
+    if let Some(items) = world.get_resource::<crate::entities::ItemDisplays>() {
+        script.set_item_icons(items.dbc_icons());
+    }
     let Some(spells) = world.get_resource::<Spells>() else {
         return;
     };

@@ -876,6 +876,7 @@ fn unit_cast(
         }
     }
     UnitCast {
+        spell_id: run.spell_id,
         channeling_text: channel && display.is_some_and(|d| !d.channel_bar_own_name()),
         name,
         rank,
@@ -1139,7 +1140,9 @@ fn cursor_stop(
         // The end's `STOP` needs the unit's running cast (`0x7fee38`), which a cursor's cast never is.
         if let Some(guid) = resolved.filter(|_| signal) {
             ui.write(move |script| {
-                script.fire_unit_event(guid, "UNIT_SPELLCAST_FAILED_QUIET", args);
+                script.with_event_spell(spell_id, |s| {
+                    s.fire_unit_event(guid, "UNIT_SPELLCAST_FAILED_QUIET", args)
+                });
             });
             ui.world(|world| {
                 if let Some(mut t) = world.get_resource_mut::<crate::spell::SpellTargeting>() {
@@ -1239,10 +1242,10 @@ fn edge_system(
         CastBarEdge::Signal(event) => ui.fire(event, Vec::new()),
         CastBarEdge::Event(event, args) => ui.fire(event, args),
         CastBarEdge::Sent { spell_id, target } => {
-            ui.fire(
-                "UNIT_SPELLCAST_SENT",
-                sent.args(&index, spells, spell_id, target),
-            );
+            let args = sent.args(&index, spells, spell_id, target);
+            ui.write(move |script| {
+                script.with_event_spell(spell_id, |s| s.fire_event("UNIT_SPELLCAST_SENT", args));
+            });
         }
         CastBarEdge::Start {
             caster,
@@ -1538,7 +1541,9 @@ fn unit_event(
     cast_count: u8,
 ) {
     let args = spell_args(spells, spell_id, cast_count);
-    ui.write(move |script| script.fire_unit_event(caster, event, args));
+    ui.write(move |script| {
+        script.with_event_spell(spell_id, |s| s.fire_unit_event(caster, event, args));
+    });
 }
 
 impl UnitCasts {

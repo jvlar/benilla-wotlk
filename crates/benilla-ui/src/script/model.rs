@@ -544,6 +544,8 @@ pub(crate) struct Model {
     pub(crate) title_throttle: super::title::TitleThrottle,
     /// What `GetSpellInfo` asks; absent before the app installs it.
     pub(crate) spell_info: Option<std::rc::Rc<dyn super::spell_info::SpellInfoSource>>,
+    /// `Item.dbc`'s icon by item, which `GetItemIcon` answers from before a view is lent.
+    pub(crate) item_icons: std::rc::Rc<std::collections::HashMap<u32, String>>,
     /// A fixture's vehicle state, read where no view is lent.
     #[cfg(any(test, feature = "fixtures"))]
     pub(crate) vehicles: super::vehicle::VehicleView,
@@ -1534,6 +1536,7 @@ impl Model {
             loot_source: 0,
             title_throttle: Default::default(),
             spell_info: None,
+            item_icons: Default::default(),
             #[cfg(any(test, feature = "fixtures"))]
             vehicles: Default::default(),
             containers: HashMap::new(),

@@ -94,6 +94,12 @@ pub trait SpellInfoSource {
         None
     }
 
+    /// The spell's own cooldown and the global cooldown it starts, in ms, as the tables hold them:
+    /// `GetSpellBaseCooldown` of the Classic API layer.
+    fn spell_base_cooldown(&self, _spell_id: u32) -> Option<(u32, u32)> {
+        None
+    }
+
     /// The spell's stat-bearing fields, `None` for no row.
     fn spell_stat_effects(&self, _spell_id: u32) -> Option<SpellStatEffects> {
         None
@@ -141,6 +147,12 @@ impl super::UiScript {
     /// Install the source `GetSpellInfo` reads.
     pub fn set_spell_info_source(&mut self, source: Rc<dyn SpellInfoSource>) {
         self.model_mut().spell_info = Some(source);
+    }
+
+    /// Hold `Item.dbc`'s icon by item: the reference's `GetItemIcon` (`0x517020`) reads the table
+    /// during the UI load, before any view is lent.
+    pub fn set_item_icons(&mut self, icons: std::collections::HashMap<u32, String>) {
+        self.model_mut().item_icons = Rc::new(icons);
     }
 }
 

@@ -1058,6 +1058,9 @@ fn seat_a_session(script: &mut UiScript) {
     // `GetSpellInfo(id)` answers off the spell DBC from the UI load on, as the live client seeds it
     // ([`crate::ui_spell_info::seed_spell_info_for_vm`]): Bartender4's stance table and
     // QuestHelper's gather table index by it at file scope.
+    if let Some(icons) = installed_item_icons() {
+        script.set_item_icons(icons);
+    }
     if let Some(spells) = installed_spells() {
         script.set_spell_info_source(crate::ui_spell_info::installed_spell_source(spells));
     }
@@ -1294,6 +1297,21 @@ pub(crate) fn installed_spells() -> Option<crate::ui_action::Spells> {
             let data = benilla_formats::wow_data()?;
             let mut chain = benilla_formats::open_chain(&data).ok()?;
             crate::ui_action::Spells::load(&mut chain).ok()
+        })
+        .clone()
+}
+
+/// `Item.dbc`'s icon by item, read once per process; `None` with no install.
+fn installed_item_icons() -> Option<std::collections::HashMap<u32, String>> {
+    use std::sync::OnceLock;
+    static ICONS: OnceLock<Option<std::collections::HashMap<u32, String>>> = OnceLock::new();
+    ICONS
+        .get_or_init(|| {
+            let data = benilla_formats::wow_data()?;
+            let mut chain = benilla_formats::open_chain(&data).ok()?;
+            let items = benilla_formats::load_item_dbc(&mut chain).ok()?;
+            let displays = benilla_formats::load_item_display_catalog(&mut chain).ok()?;
+            Some(crate::entities::item_icons(&items, &displays))
         })
         .clone()
 }

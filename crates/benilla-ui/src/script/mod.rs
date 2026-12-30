@@ -112,6 +112,7 @@ mod chat_record;
 mod chat_send;
 mod chat_types;
 mod chat_window;
+pub(crate) mod classic_api;
 mod class_list;
 mod clip;
 mod colorselect;
@@ -1586,10 +1587,12 @@ impl UiScript {
         addon_table: &mlua::Table,
     ) -> mlua::Result<()> {
         world_loan::assert_not_held();
-        self.lua
+        let loaded = self
+            .lua
             .load(crate::source::chunk(chunk))
             .set_name(name)
-            .set_mode(mlua::ChunkMode::Text)
+            .set_mode(mlua::ChunkMode::Text);
+        classic_api::seat(&self.lua, loaded, addon_name)?
             .call::<()>((addon_name, addon_table.clone()))
     }
 

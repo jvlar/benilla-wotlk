@@ -11,6 +11,8 @@ use super::ScriptValue;
 /// One unit's cast or channel as `UnitCastingInfo` and `UnitChannelInfo` answer it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct UnitCast {
+    /// The spell being cast, which only the Classic API layer answers ([`super::classic_api`]).
+    pub spell_id: u32,
     pub name: String,
     /// `NameSubtext`, `""` when the spell has none.
     pub rank: String,
@@ -223,6 +225,7 @@ mod tests {
 
     fn heal() -> UnitCast {
         UnitCast {
+            spell_id: 2050,
             name: "Lesser Heal".into(),
             rank: "Rank 1".into(),
             text: "Lesser Heal".into(),

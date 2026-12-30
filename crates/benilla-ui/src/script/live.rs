@@ -124,6 +124,12 @@ pub trait LiveState {
         None
     }
 
+    /// The creature id of the held unit `guid` (`OBJECT_FIELD_ENTRY`), for the Classic API layer's
+    /// pet GUIDs.
+    fn unit_entry(&self, _guid: u64) -> Option<u32> {
+        None
+    }
+
     /// `UnitIsInMyGuild`'s held-player match (`0x60c550` -> `0x520190`, typemask `0x10`, mode 3,
     /// exact), and the token-resolved name for its roster fallback (`0x60c606`-`0x60c670`); `None`
     /// where the view holds no units.

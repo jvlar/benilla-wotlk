@@ -852,9 +852,11 @@ fn run_chunk_with_addon(
     addon_name: &str,
     addon_table: &mlua::Table,
 ) -> mlua::Result<()> {
-    lua.load(crate::source::chunk(bytes))
+    let loaded = lua
+        .load(crate::source::chunk(bytes))
         .set_name(name)
-        .set_mode(mlua::ChunkMode::Text)
+        .set_mode(mlua::ChunkMode::Text);
+    super::classic_api::seat(lua, loaded, addon_name)?
         .call::<()>((addon_name, addon_table.clone()))
 }
 

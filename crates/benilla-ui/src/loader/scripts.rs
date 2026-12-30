@@ -174,7 +174,11 @@ impl Loader<'_> {
             return None;
         }
         let cache = self.handler_cache();
-        let key = format!("{}\0{name}\0{body}", handler.taint);
+        let classic = self
+            .addon
+            .map(|(n, _)| n)
+            .filter(|n| crate::script::classic_api::wants(self.lua(), n));
+        let key = format!("{}\0{}\0{name}\0{body}", handler.taint, classic.is_some());
         if let Some(f) = cache
             .as_ref()
             .and_then(|c| c.raw_get::<Option<Function>>(key.as_str()).ok().flatten())
@@ -183,12 +187,17 @@ impl Loader<'_> {
         }
         let params = crate::script::event::script_parameters(name);
         let source = format!("return function({params}) {body} end");
-        let compiled = self
+        let loaded = self
             .lua()
             .load(source.as_str())
             .set_name(format!("*:{name}"))
-            .set_mode(mlua::ChunkMode::Text)
-            .into_function()
+            .set_mode(mlua::ChunkMode::Text);
+        let loaded = match classic {
+            Some(addon) => crate::script::classic_api::seat(self.lua(), loaded, addon),
+            None => Ok(loaded),
+        };
+        let compiled = loaded
+            .and_then(|chunk| chunk.into_function())
             .and_then(|chunk| chunk.call::<Function>(()));
         match compiled {
             Ok(f) => {

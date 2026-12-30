@@ -162,7 +162,8 @@ pub(super) fn install(lua: &Lua) -> mlua::Result<()> {
                 .flatten()
                 .unwrap_or_else(|| {
                     let model = lua.app_data_ref::<ModelCell>().expect("model app_data");
-                    item_record(&model, id).and_then(|t| t.icon)
+                    let held = model.item_icons.get(&id).cloned();
+                    held.or_else(|| item_record(&model, id).and_then(|t| t.icon))
                 });
             Ok(match icon {
                 Some(icon) => MultiValue::from_vec(vec![Value::String(lua.create_string(icon)?)]),
