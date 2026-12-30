@@ -24,11 +24,14 @@ pub const CLIENT_INTERFACE: u32 = 30300;
 pub const INCOMPATIBLE_BELOW: u32 = 20000;
 
 /// The version arm alone (`0x5f7f17`): `INCOMPATIBLE`, `INTERFACE_VERSION` (only while the check
-/// is on), or none.
+/// is on), or none. A WotLK Classic addon is current too: it runs on [`super::classic_api`].
 pub fn version_reason(interface: u32, version_check: bool) -> Option<&'static str> {
     if interface < INCOMPATIBLE_BELOW {
         Some("INCOMPATIBLE")
-    } else if interface != CLIENT_INTERFACE && version_check {
+    } else if interface != CLIENT_INTERFACE
+        && !super::classic_api::CLASSIC_INTERFACES.contains(&interface)
+        && version_check
+    {
         Some("INTERFACE_VERSION")
     } else {
         None

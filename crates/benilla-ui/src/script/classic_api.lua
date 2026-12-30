@@ -18,6 +18,10 @@ local GetTime = GetTime
 def("_G", env)
 def("getglobal", function(name) return env[name] end)
 
+-- 3.4.x names an icon by its file id. A texture the id list lacks, a server's own say, keeps its
+-- path, which every texture call takes too.
+local function iconID(path) return path and N.file_id and N.file_id(path) or path end
+
 local function flag(v) return (v and v ~= 0) and true or false end
 
 -- ── Lua and utility layer ───────────────────────────────────────────────────────────────────
@@ -346,7 +350,7 @@ end)
 def("GetTotemInfo", function(slot)
 	if slot < 1 or slot > 4 then return false, "", 0, 0, nil end
 	local held, name, start, duration, icon = GetTotemInfo(slot)
-	return flag(held), name, start, duration, icon
+	return flag(held), name, start, duration, iconID(icon)
 end)
 def("GetPowerRegenForPowerType", function(power)
 	if power == 0 then return GetManaRegen() end
@@ -402,11 +406,11 @@ end)
 
 local BOOK = BOOKTYPE_SPELL or "spell"
 
--- The icon is a texture path: 3.3.5a's tables have no file ids. SetTexture takes either.
 local function GetSpellInfo(...)
 	local id, pet = N.spell(...)
 	if not id then return end
 	local name, _, icon, _, _, _, castTime, minRange, maxRange = G.GetSpellInfo(id)
+	icon = iconID(icon)
 	if name then return name, nil, icon, castTime, minRange or 0, maxRange or 0, id, icon end
 end
 def("GetSpellInfo", GetSpellInfo)
@@ -552,7 +556,7 @@ def("GetItemSpell", function(item)
 end)
 def("GetShapeshiftFormInfo", function(index)
 	local icon, name, active, castable = GetShapeshiftFormInfo(index)
-	if icon or name then return icon, flag(active), flag(castable), N.form_spell(index) end
+	if icon or name then return iconID(icon), flag(active), flag(castable), N.form_spell(index) end
 end)
 
 local function castGUID(spell, id) return format("Cast-3-0-0-0-%d-%010X", spell or 0, id or 0) end
@@ -560,11 +564,11 @@ def("UnitCastingInfo", function(unit)
 	local name, _, text, icon, start, finish, trade, id, locked = UnitCastingInfo(unit)
 	if not name then return end
 	local spell = N.cast_spell(unit, false)
-	return name, text, icon, start, finish, trade, castGUID(spell, id), locked, spell
+	return name, text, iconID(icon), start, finish, trade, castGUID(spell, id), locked, spell
 end)
 def("UnitChannelInfo", function(unit)
 	local name, _, text, icon, start, finish, trade, locked = UnitChannelInfo(unit)
-	if name then return name, text, icon, start, finish, trade, locked, N.cast_spell(unit, true) end
+	if name then return name, text, iconID(icon), start, finish, trade, locked, N.cast_spell(unit, true) end
 end)
 def("CastingInfo", function() return env.UnitCastingInfo("player") end)
 def("ChannelInfo", function() return env.UnitChannelInfo("player") end)
@@ -579,7 +583,7 @@ def("C_LossOfControl", {
 
 local function aura(name, _, icon, count, kind, duration, expires, caster, stealable, _, id)
 	if not name then return end
-	return name, icon, count, kind, duration, expires, caster, flag(stealable), false, id,
+	return name, iconID(icon), count, kind, duration, expires, caster, flag(stealable), false, id,
 		N.known(id or 0), caster ~= nil and caster:sub(1, 4) == "boss",
 		caster ~= nil and flag(UnitPlayerControlled(caster)), false, 1
 end
@@ -1020,9 +1024,23 @@ end
 def("GetItemInfo", function(item)
 	if item == nil then return end
 	local name, link, quality, level, minLevel, kind, subKind, stack, slot, icon, price = GetItemInfo(item)
-	if name then return name, link, quality, level, minLevel, kind, subKind, stack, slot, icon, price end
+	if name then return name, link, quality, level, minLevel, kind, subKind, stack, slot, iconID(icon), price end
 	ask(item)
 end)
+
+for _, name in ipairs({ "GetItemIcon", "GetInventoryItemTexture", "GetActionTexture" }) do
+	local native = G[name]
+	def(name, function(...) return iconID((native(...))) end)
+end
+local function secondIcon(native)
+	return function(...)
+		local name, icon = native(...)
+		return name, iconID(icon), select(3, native(...))
+	end
+end
+for _, name in ipairs({ "GetSpellTabInfo", "GetTalentTabInfo", "GetTalentInfo", "GetMacroInfo" }) do
+	def(name, secondIcon(G[name]))
+end
 
 local ItemLocationMixin = {}
 function ItemLocationMixin:Clear() self.bagID, self.slotIndex, self.equipmentSlotIndex = nil, nil, nil end
@@ -1064,7 +1082,7 @@ function ItemMixin:GetItemID() return self.itemID end
 function ItemMixin:GetItemName() return (env.GetItemInfo(self.itemID)) end
 function ItemMixin:GetItemLink() return self.itemLink or (select(2, env.GetItemInfo(self.itemID))) end
 function ItemMixin:GetItemQuality() return (select(3, env.GetItemInfo(self.itemID))) end
-function ItemMixin:GetItemIcon() return GetItemIcon(self.itemID) end
+function ItemMixin:GetItemIcon() return iconID(GetItemIcon(self.itemID)) end
 function ItemMixin:GetCurrentItemLevel() return (select(4, env.GetItemInfo(self.itemID))) end
 -- 3.4.x also calls an id no item has empty; GetItemIcon reads the client's own item table.
 function ItemMixin:IsItemEmpty() return not self.itemID or GetItemIcon(self.itemID) == nil end
@@ -1111,7 +1129,7 @@ def("C_Container", {
 		local icon, count, locked, quality, readable, lootable, link = GetContainerItemInfo(bag, slot)
 		if not icon then return end
 		return {
-			iconFileID = icon, stackCount = count, isLocked = flag(locked), quality = quality,
+			iconFileID = iconID(icon), stackCount = count, isLocked = flag(locked), quality = quality,
 			isReadable = flag(readable), hasLoot = flag(lootable), hyperlink = link,
 			itemID = GetContainerItemID(bag, slot),
 		}

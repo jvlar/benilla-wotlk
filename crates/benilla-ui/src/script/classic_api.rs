@@ -14,7 +14,7 @@ use mlua::{Lua, MultiValue, Table, Value};
 const REG_ENV: &str = "benilla.classic_env";
 
 /// The `## Interface` numbers of the WotLK Classic client, 3.4.0 up to the next expansion's.
-const CLASSIC_INTERFACES: std::ops::Range<u32> = 30400..40000;
+pub(crate) const CLASSIC_INTERFACES: std::ops::Range<u32> = 30400..40000;
 
 thread_local! {
     /// The spell of the `UNIT_SPELLCAST_*` event now firing, 0 outside one: 3.3.5a passes the
