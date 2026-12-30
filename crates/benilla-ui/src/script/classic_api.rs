@@ -8,7 +8,7 @@
 
 use std::cell::Cell;
 
-use mlua::{Lua, MultiValue, Table, Value};
+use mlua::{Function, Lua, MultiValue, Table, Value};
 
 /// The registry key of the one environment every Classic addon of a VM shares.
 const REG_ENV: &str = "benilla.classic_env";
@@ -20,6 +20,13 @@ thread_local! {
     /// The spell of the `UNIT_SPELLCAST_*` event now firing, 0 outside one: 3.3.5a passes the
     /// name and rank where 3.4.x passes the id.
     static EVENT_SPELL: Cell<u32> = const { Cell::new(0) };
+    /// Inside a call a Classic addon made through `classic_call`.
+    static CALLING: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Whether the running verb answers a Classic addon, which may be told of `nameplateN`.
+pub(crate) fn calling() -> bool {
+    CALLING.get()
 }
 
 impl super::UiScript {
@@ -70,6 +77,7 @@ fn environment(lua: &Lua) -> mlua::Result<Table> {
     if let Some(env) = lua.named_registry_value::<Option<Table>>(REG_ENV)? {
         return Ok(env);
     }
+    crate::script::model_mut_of(lua).nameplates.classic = true;
     let env: Table = lua
         .load(source())
         .set_name("=classic_api")
@@ -225,7 +233,60 @@ fn natives(lua: &Lua) -> mlua::Result<Table> {
                 .and_then(|i| super::shapeshift::forms(lua).get(i).map(|f| f.view.spell_id)))
         })?,
     )?;
+    nameplate_natives(lua, &n)?;
     Ok(n)
+}
+
+/// What the layer's `C_NamePlate` reads, and the marks that keep `nameplateN` to Classic addons.
+fn nameplate_natives(lua: &Lua, n: &Table) -> mlua::Result<()> {
+    // classic_frame(frame): a frame a Classic addon made, which hears the plate events.
+    n.set(
+        "classic_frame",
+        lua.create_function(|lua, frame: Table| {
+            let handle = super::object::frame_handle_of(lua, &frame)?;
+            let mut model = crate::script::model_mut_of(lua);
+            model.nameplates.classic_frames.insert(handle, ());
+            Ok(())
+        })?,
+    )?;
+    // classic_call(verb, ...) → the verb's returns, its unit tokens including `nameplateN`.
+    n.set(
+        "classic_call",
+        lua.create_function(|_, (verb, args): (Function, MultiValue)| {
+            let outer = CALLING.replace(true);
+            let out = verb.call::<MultiValue>(args);
+            CALLING.set(outer);
+            out
+        })?,
+    )?;
+    n.set(
+        "plates",
+        lua.create_function(|lua, ()| {
+            let ids: Vec<u32> = {
+                let mut model = crate::script::model_mut_of(lua);
+                let frames = model.nameplates.added_frames();
+                frames.into_iter().map(|h| model.frame_id(h)).collect()
+            };
+            ids.into_iter()
+                .map(|id| super::object::frame_wrapper(lua, id))
+                .collect::<mlua::Result<Vec<_>>>()
+        })?,
+    )?;
+    // plate(unit) → the plate frame of the unit `unit` names, or nil.
+    n.set(
+        "plate",
+        lua.create_function(|lua, unit: String| {
+            let id = {
+                let mut model = crate::script::model_mut_of(lua);
+                let guid = model.resolve_token(&unit).ok().flatten();
+                let frame = guid.and_then(|g| model.nameplates.added_frame(g));
+                frame.map(|h| model.frame_id(h))
+            };
+            id.map(|id| super::object::frame_wrapper(lua, id))
+                .transpose()
+        })?,
+    )?;
+    Ok(())
 }
 
 #[cfg(test)]

@@ -16,7 +16,7 @@ fn vm() -> UiScript {
 }
 
 /// A 1280 px window, where one gx unit is 1280 px, so the 0.1 × 0.025 plate is 128 × 32.
-fn geometry() -> PlateGeometry {
+pub(crate) fn geometry() -> PlateGeometry {
     PlateGeometry {
         width: 128.0,
         height: 32.0,
@@ -44,7 +44,7 @@ fn geometry() -> PlateGeometry {
     }
 }
 
-fn plate(name: &str, health: f32, max: f32) -> PlateState {
+pub(crate) fn plate(name: &str, health: f32, max: f32) -> PlateState {
     PlateState {
         // A hash of the name stands in for the GUID: stable per unit, distinct between units.
         key: name.bytes().map(u64::from).sum(),
@@ -68,7 +68,7 @@ fn plate(name: &str, health: f32, max: f32) -> PlateState {
 }
 
 /// A walk that visits exactly the shown units, in the states' order.
-fn walk_of(states: &[PlateState]) -> Vec<PlateVisit> {
+pub(crate) fn walk_of(states: &[PlateState]) -> Vec<PlateVisit> {
     states
         .iter()
         .enumerate()

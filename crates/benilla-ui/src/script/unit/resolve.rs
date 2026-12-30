@@ -450,6 +450,8 @@ impl<'a> Tables<'a> {
 pub(crate) struct Tokens<'a> {
     src: Src<'a>,
     focus: u64,
+    /// `nameplateN`'s guid, index N-1, 0 for none; `None` where the VM has no such tokens.
+    plates: Option<&'a [u64]>,
 }
 
 impl<'a> Tokens<'a> {
@@ -457,7 +459,34 @@ impl<'a> Tokens<'a> {
     /// view, which name nobody where no view lends them.
     pub(crate) fn new(fixture: Option<&'a UnitGuids>, focus: u64) -> Self {
         let src = fixture.map_or(Src::Live, Src::Fixture);
-        Self { src, focus }
+        Self {
+            src,
+            focus,
+            plates: None,
+        }
+    }
+
+    /// With the `nameplateN` tokens of 3.4.x over `plates`.
+    pub(crate) fn with_plates(mut self, plates: Option<&'a [u64]>) -> Self {
+        self.plates = plates;
+        self
+    }
+
+    /// A `nameplateN` token's guid, 0 for an empty index, and the hops after it.
+    fn plate<'t>(&self, token: &'t str) -> Option<(u64, Hops<'t>)> {
+        const PREFIX: &str = "nameplate";
+        let plates = self.plates?;
+        let bytes = token.as_bytes();
+        if !has_prefix(bytes, PREFIX) {
+            return None;
+        }
+        let (row, digits) = index_of(&bytes[PREFIX.len()..]);
+        let mut hops = Hops(&bytes[PREFIX.len() + digits..]);
+        if digits == 0 || !hops.all(|h| h.is_ok()) {
+            return None;
+        }
+        let guid = plates.get(row as usize).copied().unwrap_or(0);
+        Some((guid, Hops(&bytes[PREFIX.len() + digits..])))
     }
 
     /// The host's own bases and rows, for a name lookup made while the host holds its state.
@@ -465,6 +494,7 @@ impl<'a> Tokens<'a> {
         Self {
             src: Src::Host(bases, counts),
             focus,
+            plates: None,
         }
     }
 
@@ -474,6 +504,7 @@ impl<'a> Tokens<'a> {
         Self {
             src: Src::Fixture(fixture),
             focus,
+            plates: None,
         }
     }
 
@@ -551,6 +582,14 @@ impl<'a> Tokens<'a> {
             return None;
         }
         let somebody = |guid: u64| Some(guid).filter(|&g| g != 0);
+        if let Some((guid, hops)) = self.plate(token) {
+            let end = if hops.is_empty() {
+                Some(guid)
+            } else {
+                super::super::world_loan::read_unit_hops(guid, hops).flatten()?
+            };
+            return Some(end.map(somebody).ok_or(()));
+        }
         match parse_unit_token(token) {
             UnitTokenParse::Empty => return Some(Err(())),
             UnitTokenParse::Nobody => return Some(Ok(None)),
@@ -581,6 +620,10 @@ impl<'a> Tokens<'a> {
         token: &str,
         name_of: impl Fn(NameAsk<'_>) -> Option<String>,
     ) -> Result<Option<u64>, ()> {
+        if let Some((guid, hops)) = self.plate(token) {
+            let end = self.follow(guid, hops).ok_or(())?;
+            return Ok(Some(end).filter(|&g| g != 0));
+        }
         match parse_unit_token(token) {
             UnitTokenParse::Empty => return Err(()),
             UnitTokenParse::Nobody => return Ok(None),
@@ -683,7 +726,8 @@ impl<'a> Tokens<'a> {
         token: &'t str,
         name_of: impl Fn(NameAsk<'_>) -> Option<String>,
     ) -> Option<(u64, Hops<'t>)> {
-        self.tables().by_name(token, name_of)
+        self.plate(token)
+            .or_else(|| self.tables().by_name(token, name_of))
     }
 
     /// [`Self::resolve`], a token the reference refuses naming nobody.

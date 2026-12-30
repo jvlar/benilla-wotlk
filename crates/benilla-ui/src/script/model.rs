@@ -1070,7 +1070,7 @@ impl Model {
         let fixture = self.unit_fixture.as_ref();
         #[cfg(not(any(test, feature = "fixtures")))]
         let fixture = None;
-        super::unit::Tokens::new(fixture, self.focus)
+        super::unit::Tokens::new(fixture, self.focus).with_plates(self.nameplates.tokens())
     }
 
     /// Our guid at the call, 0 without the player object.

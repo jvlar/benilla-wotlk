@@ -367,10 +367,20 @@ pub(crate) fn slots_of(model: &Model, guid: u64) -> Option<UnitAuraSlots> {
 /// (`0x60bb70`), else `mouseover`; nil for none.
 fn caster_token(model: &Model, caster: u64) -> Option<String> {
     let tokens = model.tokens();
-    tokens.tokens_naming(caster).into_iter().next().or_else(|| {
-        (caster != 0 && tokens.base_guid(super::UnitBase::Mouseover) == caster)
-            .then(|| "mouseover".into())
-    })
+    tokens
+        .tokens_naming(caster)
+        .into_iter()
+        .next()
+        .or_else(|| {
+            model
+                .nameplates
+                .token_of(caster)
+                .filter(|_| super::classic_api::calling())
+        })
+        .or_else(|| {
+            (caster != 0 && tokens.base_guid(super::UnitBase::Mouseover) == caster)
+                .then(|| "mouseover".into())
+        })
 }
 
 /// The eleven values `0x6147c0` pushes for a found aura: `name, rank, icon, count, debuffType,
@@ -491,7 +501,8 @@ impl super::UiScript {
         records: &dyn Fn(u64) -> Option<super::NameRecord>,
     ) -> Option<(u64, super::Hops<'t>)> {
         let model = self.model_ref();
-        let tokens = super::unit::Tokens::host(bases, counts, model.focus);
+        let tokens = super::unit::Tokens::host(bases, counts, model.focus)
+            .with_plates(model.nameplates.tokens());
         tokens.by_name(token, |ask| model.unit_name_with(ask, records(ask.guid)))
     }
 

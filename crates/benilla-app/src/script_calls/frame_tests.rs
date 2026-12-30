@@ -4678,3 +4678,53 @@ fn stuck_and_summon_friend_cast_through_the_cast_entry_inside_their_calls() {
         .collect();
     assert!(casts.is_empty(), "refused casts send nothing: {casts:?}");
 }
+
+/// A Classic addon reads a plated unit through `nameplateN` from the live `World`: the token
+/// resolves to the plate's unit and its getters answer that unit's fields, a `target` hop included.
+#[test]
+fn a_nameplate_token_reads_the_plated_unit_live() {
+    let mut rig = rig_or_skip!(&[Step::Tick]);
+    bob_at_42(&mut rig);
+    let read: String = crate::ui_script::live::with_live_world(rig.app.world_mut(), |s| {
+        s.register_addons(
+            vec![benilla_ui::script::AddOnInfo {
+                name: "Classic".into(),
+                interface: 30403,
+                enabled: true,
+                ..Default::default()
+            }],
+            None,
+            None,
+            None,
+        );
+        // The FrameXML globals the Classic layer reads, which the rig does not load.
+        s.run(
+            r#"UIParent = UIParent or CreateFrame("Frame", "UIParent")
+            GameTooltip = GameTooltip or CreateFrame("GameTooltip", "GameTooltip")
+            RAID_CLASS_COLORS = RAID_CLASS_COLORS or {}"#,
+        )
+        .expect("the stubs");
+        let table = s.lua().create_table().expect("a table");
+        s.run_chunk_named_with_addon(
+            br#"Added = {}
+            local f = CreateFrame("Frame")
+            f:RegisterEvent("NAME_PLATE_UNIT_ADDED")
+            f:SetScript("OnEvent", function(_, _, unit)
+                Added[#Added + 1] = unit .. " " .. UnitHealth(unit)
+            end)"#,
+            "@Interface\\AddOns\\Classic\\main.lua",
+            "Classic",
+            &table,
+        )
+        .expect("the addon chunk");
+        crate::vplates::test_plate::walk(s, &[NEW]);
+        s.eval(
+            r#"return table.concat(Added, ",") .. "|" .. UnitName("nameplate1") .. "|"
+                .. UnitHealth("nameplate1") .. "|" .. tostring(UnitExists("nameplate1target"))
+                .. "|" .. tostring(UnitExists("nameplate2"))"#,
+        )
+        .expect("the reads")
+    })
+    .expect("a VM");
+    assert_eq!(read, "nameplate1 42|Bob|42|nil|nil");
+}

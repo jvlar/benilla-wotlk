@@ -9,9 +9,10 @@ use crate::script::combat_log::{
     MissType,
 };
 use crate::script::live::TestView;
+use crate::script::tests::nameplate::{geometry, plate, walk_of};
 use crate::script::{
-    AddOnInfo, AuraState, ScriptValue, SpellInfo, SpellInfoSource, UiScript, UnitCast, UnitGuids,
-    UnitState,
+    AddOnInfo, AuraState, PlateState, ScriptValue, SpellInfo, SpellInfoSource, UiScript, UnitCast,
+    UnitGuids, UnitState,
 };
 
 /// "0x0000000000000010", a player.
@@ -754,4 +755,174 @@ fn cancel_stops_a_ticker_and_a_timer() {
     s.run("T:Cancel(); U:Cancel()").unwrap();
     ticks(&mut s, 5);
     assert_eq!(text(&s, "Join(Hits, Once, T:IsCancelled())"), "2|0|true");
+}
+
+// ── Nameplates ──────────────────────────────────────────────────────────────────────────────
+
+const OTHER: u64 = 0xF130_008F_0C00_0200;
+const THIRD: u64 = 0xF130_008F_0C00_0300;
+
+/// A frame logging every plate and unit event it hears, in `log`.
+const PLATE_LOG: &str = r#"
+    local log = {}
+    PlateLog = log
+    local f = CreateFrame("Frame")
+    for _, e in ipairs({ "NAME_PLATE_CREATED", "NAME_PLATE_UNIT_ADDED",
+        "NAME_PLATE_UNIT_REMOVED", "UNIT_HEALTH", "UNIT_AURA" }) do f:RegisterEvent(e) end
+    f:SetScript("OnEvent", function(_, event, a)
+        if event == "NAME_PLATE_CREATED" then
+            tinsert(log, "created:" .. tostring(a.namePlateUnitToken))
+        else
+            tinsert(log, event:gsub("NAME_PLATE_UNIT_", "") .. ":" .. a .. ":"
+                .. tostring(UnitGUID(a) ~= nil))
+        end
+    end)
+"#;
+
+fn plate_of(guid: u64) -> PlateState {
+    PlateState {
+        key: guid,
+        ..plate("Mob", 50.0, 100.0)
+    }
+}
+
+/// [`script`] with a `WorldFrame` to hang plates off.
+fn plate_script() -> UiScript {
+    let mut s = script();
+    s.set_screen_size(1024.0, 768.0);
+    s.run(r#"WorldFrame = CreateFrame("WorldFrame", "WorldFrame") tinsert = table.insert"#)
+        .unwrap();
+    s
+}
+
+fn show(s: &mut UiScript, guids: &[u64]) {
+    let states: Vec<PlateState> = guids.iter().map(|&g| plate_of(g)).collect();
+    s.sync_nameplates(geometry(), &walk_of(&states), &states);
+    no_errors(s);
+}
+
+/// The log since the last take.
+fn taken(s: &UiScript) -> String {
+    let out = text(s, "table.concat(PlateLog, ' ')");
+    s.run("for i = #PlateLog, 1, -1 do PlateLog[i] = nil end")
+        .unwrap();
+    out
+}
+
+#[test]
+fn plates_are_named_to_classic_frames_in_the_lowest_free_index() {
+    let mut s = plate_script();
+    classic(&s, PLATE_LOG);
+    show(&mut s, &[MOB, OTHER]);
+    assert_eq!(
+        taken(&s),
+        "created:nil ADDED:nameplate1:true created:nil ADDED:nameplate2:true"
+    );
+    show(&mut s, &[MOB, OTHER]);
+    assert_eq!(taken(&s), "", "a held plate is not named again");
+
+    s.release_nameplate(MOB);
+    assert_eq!(taken(&s), "REMOVED:nameplate1:true");
+    assert_eq!(text(&s, "tostring(UnitGUID('nameplate1'))"), "nil");
+
+    show(&mut s, &[OTHER, THIRD]);
+    assert_eq!(
+        taken(&s),
+        "ADDED:nameplate1:true",
+        "the freed frame and index"
+    );
+
+    // A unit that leaves the walk, then every gate refusing.
+    show(&mut s, &[OTHER]);
+    assert_eq!(taken(&s), "REMOVED:nameplate1:true");
+    s.retire_nameplates(&[]);
+    assert_eq!(taken(&s), "REMOVED:nameplate2:true");
+
+    // One frame swapping units in one walk.
+    show(&mut s, &[MOB]);
+    taken(&s);
+    show(&mut s, &[THIRD]);
+    assert_eq!(taken(&s), "REMOVED:nameplate1:true ADDED:nameplate1:true");
+}
+
+#[test]
+fn nameplate_tokens_resolve_in_unit_functions_and_c_nameplate() {
+    let mut s = plate_script();
+    let wolf = UnitState {
+        exists: true,
+        guid: MOB,
+        name: Some("Wolf".into()),
+        health: 40,
+        ..Default::default()
+    };
+    s.set_unit("target", Some(wolf.clone()));
+    s.set_unit_by_guid(MOB, Some(wolf));
+    classic(&s, "");
+    show(&mut s, &[OTHER, MOB]);
+    classic(
+        &s,
+        "local two, target = C_NamePlate.GetNamePlateForUnit('nameplate2'), C_NamePlate.GetNamePlateForUnit('target')
+         local all = C_NamePlate.GetNamePlates()
+         Got = Join(UnitExists('nameplate2'), UnitName('nameplate2'), UnitHealth('NAMEPLATE2'),
+             UnitGUID('nameplate2') == UnitGUID('target'), UnitIsUnit('nameplate2', 'target'),
+             UnitExists('nameplate3'), two == target, two.namePlateUnitToken, #all, all[2] == two,
+             C_NamePlate.GetNamePlateForUnit('player'), C_NamePlate.GetNamePlateForUnit('nameplate9'))",
+    );
+    assert_eq!(
+        text(&s, "Got"),
+        "true|Wolf|40|true|true|false|true|nameplate2|2|true|nil|nil"
+    );
+}
+
+#[test]
+fn unit_events_name_a_plate_to_classic_frames_alone() {
+    let mut s = plate_script();
+    old(
+        &s,
+        "Heard = {}
+         local f, all = CreateFrame('Frame'), CreateFrame('Frame')
+         for _, e in ipairs({ 'NAME_PLATE_CREATED', 'NAME_PLATE_UNIT_ADDED', 'UNIT_HEALTH' }) do
+             f:RegisterEvent(e)
+         end
+         all:RegisterAllEvents()
+         local function hear() tinsert(Heard, event .. ':' .. tostring(arg1)) end
+         f:SetScript('OnEvent', hear)
+         all:SetScript('OnEvent', hear)",
+    );
+    classic(&s, PLATE_LOG);
+    classic(
+        &s,
+        "Unit = {}
+         local f = CreateFrame('Frame')
+         f:RegisterUnitEvent('UNIT_HEALTH', 'nameplate2')
+         f:SetScript('OnEvent', function(_, _, unit) tinsert(Unit, unit) end)",
+    );
+    show(&mut s, &[OTHER, MOB]);
+    taken(&s);
+    s.fire_unit_event(MOB, "UNIT_HEALTH", vec![]);
+    // A unit no other token names has only its plate's, watched or not.
+    s.fire_watch_event(OTHER, "UNIT_HEALTH");
+    s.fire_unit_event(THIRD, "UNIT_HEALTH", vec![]);
+    no_errors(&s);
+    assert_eq!(
+        taken(&s),
+        "UNIT_HEALTH:target:true UNIT_HEALTH:nameplate2:true UNIT_HEALTH:nameplate1:true"
+    );
+    assert_eq!(text(&s, "table.concat(Unit, ' ')"), "nameplate2");
+    assert_eq!(
+        text(&s, "table.concat(Heard, ' ')"),
+        "UNIT_HEALTH:target UNIT_HEALTH:target",
+        "once from each of the two frames, and no plate"
+    );
+}
+
+#[test]
+fn without_a_classic_addon_a_nameplate_token_stays_a_name() {
+    let mut s = plate_script();
+    let ask =
+        "Join(UnitExists('nameplate1'), UnitGUID('nameplate1'), UnitExists('nameplate1target'))";
+    let before = text(&s, ask);
+    show(&mut s, &[MOB]);
+    assert_eq!(text(&s, ask), before);
+    assert_eq!(before, "nil|nil|nil");
 }

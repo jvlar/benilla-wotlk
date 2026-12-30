@@ -2201,4 +2201,4 @@ impl UiScript {
 const ERROR_HANDLER_NESTING: usize = 100;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
