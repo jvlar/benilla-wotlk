@@ -358,7 +358,7 @@ pub(super) fn install(lua: &Lua, m: &Table) -> mlua::Result<()> {
 
     m.set(
         "SetTexture",
-        // A lone number above 1 is a FileDataID and takes the path form (`script::file_ids`).
+        // A lone number in the FileDataID range is one and takes the path form (`script::file_ids`).
         // The path form reads the path and `lua_toboolean` of the third argument, the wrap on both
         // axes (`0x48c6f0`); the colour form reads up to four. `SetTexture` answers 1, or nil when
         // the path form's file does not load, as the host's `Model::texture_probe` judges; with no

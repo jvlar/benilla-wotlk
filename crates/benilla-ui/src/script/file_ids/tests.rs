@@ -51,7 +51,8 @@ fn set_texture_keeps_the_colour_form() {
          T:SetTexture(2, '0', 0) assert(T:GetTexture() == 'Solid Texture')
          T:SetTexture(1) assert(T:GetTexture() == 'Solid Texture')
          T:SetTexture(0) assert(T:GetTexture() == 'Solid Texture')
-         T:SetTexture(0.5) assert(T:GetTexture() == 'Solid Texture')",
+         T:SetTexture(0.5) assert(T:GetTexture() == 'Solid Texture')
+         T:SetTexture(255) assert(T:GetTexture() == 'Solid Texture', 'below the ids')",
     );
 }
 

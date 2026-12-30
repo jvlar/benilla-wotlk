@@ -42,15 +42,21 @@ pub(crate) fn id(path: &str) -> Option<u32> {
     ids.get(key.as_str()).copied()
 }
 
-/// A Lua number as a FileDataID: whole and above 1, which leaves `SetTexture(0)` and
-/// `SetTexture(1)` their old meaning.
+/// Whether `n` is large enough to be a FileDataID: from the table's first row up. A smaller number
+/// keeps its 3.3.5a meaning, a red channel or a file's name.
+fn in_range(n: f64) -> bool {
+    let first = rows().first().map_or(u32::MAX, |r| r.0);
+    n >= f64::from(first) && n <= f64::from(u32::MAX)
+}
+
+/// A Lua number as a FileDataID: whole and in the ids' range.
 pub(crate) fn number(value: &Value) -> Option<u32> {
     let n = match value {
         Value::Integer(i) => *i as f64,
         Value::Number(n) => *n,
         _ => return None,
     };
-    (n > 1.0 && n.fract() == 0.0 && n <= f64::from(u32::MAX)).then_some(n as u32)
+    (n.fract() == 0.0 && in_range(n)).then_some(n as u32)
 }
 
 /// A texture argument that names a FileDataID: a [`number`] with no `green` beside it, so the

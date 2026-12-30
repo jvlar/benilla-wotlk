@@ -326,14 +326,13 @@ impl<'a> TextureSpec<'a> {
     }
 }
 
-/// The path behind a `|T` path written as a FileDataID above 1; any other, and an unknown id, as
+/// The path behind a `|T` path written as a FileDataID; any other, and an unknown id, as
 /// written.
 fn file_id_path(path: &str) -> &str {
     path.bytes()
         .all(|b| b.is_ascii_digit())
         .then(|| path.parse::<u32>().ok())
         .flatten()
-        .filter(|&id| id > 1)
         .and_then(crate::script::file_ids::path)
         .unwrap_or(path)
 }
