@@ -1,6 +1,7 @@
 //! School lockouts, for `C_LossOfControl`. The server names none: a counter sends
 //! `SMSG_SPELL_COOLDOWN` over the player's silenceable spells of the locked school, all for the
-//! lockout's time, then the spell log's interrupt, which names the counter and the cast it cut.
+//! lockout's time, and the spell log's interrupt, which names the counter and the cast it cut.
+//! Which of the two comes first is the server version's choice, so either waits for the other.
 
 use std::time::{Duration, Instant};
 
@@ -12,7 +13,7 @@ use crate::ui_action::Spells;
 /// `PreventionType` of a spell a silence, and so a lockout, stops.
 const PREVENTION_SILENCE: u32 = 1;
 
-/// How long a cooldown packet waits for its interrupt entry.
+/// How long a cooldown packet and its interrupt entry wait for each other.
 const CONFIRM_WITHIN: Duration = Duration::from_secs(1);
 
 /// A cooldown packet shaped as a lockout.
@@ -56,28 +57,61 @@ impl Candidate {
     }
 }
 
-/// The last candidate, until an interrupt entry takes it.
+/// The half that came first, until the other takes it.
 #[derive(Resource)]
-struct Offered(Candidate, Instant);
-
-/// Hold the player's latest cooldown packet for its interrupt entry.
-pub(crate) fn offer(world: &mut World, candidate: Option<Candidate>) {
-    if let Some(candidate) = candidate {
-        world.insert_resource(Offered(candidate, Instant::now()));
-    }
+enum Waiting {
+    Cooldowns(Candidate, Instant),
+    Interrupt {
+        spell_id: u32,
+        school: u32,
+        at: Instant,
+    },
 }
 
-/// `spell_id` interrupted our cast of `school`: the lockout the packet before it described.
+/// The player's latest cooldown packet: the lockout of the interrupt entry before it, or held for
+/// the one after.
+pub(crate) fn offer(world: &mut World, candidate: Option<Candidate>) {
+    let Some(candidate) = candidate else {
+        return;
+    };
+    if let Some(&Waiting::Interrupt {
+        spell_id,
+        school,
+        at,
+    }) = world.get_resource::<Waiting>()
+    {
+        if let Some(seconds) = candidate
+            .lasting(school)
+            .filter(|_| at.elapsed() < CONFIRM_WITHIN)
+        {
+            world.remove_resource::<Waiting>();
+            lock(world, spell_id, school, seconds);
+            return;
+        }
+    }
+    world.insert_resource(Waiting::Cooldowns(candidate, Instant::now()));
+}
+
+/// `spell_id` interrupted our cast of `school`: the lockout the packet before it described, or
+/// held for the packet after.
 pub(crate) fn confirm(world: &mut World, spell_id: u32, school: u32) {
-    let Some(Offered(candidate, at)) = world.remove_resource::<Offered>() else {
-        return;
-    };
-    let Some(seconds) = candidate
-        .lasting(school)
-        .filter(|_| at.elapsed() < CONFIRM_WITHIN)
-    else {
-        return;
-    };
+    if let Some(Waiting::Cooldowns(candidate, at)) = world.remove_resource::<Waiting>() {
+        if let Some(seconds) = candidate
+            .lasting(school)
+            .filter(|_| at.elapsed() < CONFIRM_WITHIN)
+        {
+            lock(world, spell_id, school, seconds);
+            return;
+        }
+    }
+    world.insert_resource(Waiting::Interrupt {
+        spell_id,
+        school,
+        at: Instant::now(),
+    });
+}
+
+fn lock(world: &mut World, spell_id: u32, school: u32, seconds: f64) {
     if let Some(mut script) = world.get_non_send_resource_mut::<UiScript>() {
         script.add_school_lockout(spell_id, school, seconds);
     }
@@ -126,5 +160,25 @@ mod tests {
         assert_eq!(of(0, &[(1, 8000), (4, 8000)]), None);
         assert_eq!(of(0, &[(9, 8000)]), None);
         assert_eq!(of(0, &[]), None);
+    }
+
+    #[test]
+    fn the_packet_and_the_entry_pair_in_either_order() {
+        let s = spells();
+        let fire = || Candidate::of(0, &[(1, 8000)], Some(&s));
+        let mut world = World::new();
+        offer(&mut world, fire());
+        confirm(&mut world, 1766, 4);
+        assert!(!world.contains_resource::<Waiting>(), "cooldowns first");
+        confirm(&mut world, 1766, 4);
+        offer(&mut world, None);
+        offer(&mut world, fire());
+        assert!(!world.contains_resource::<Waiting>(), "interrupt first");
+        confirm(&mut world, 1766, 16);
+        offer(&mut world, fire());
+        assert!(
+            matches!(world.get_resource(), Some(Waiting::Cooldowns(..))),
+            "another school's packet is no match"
+        );
     }
 }
