@@ -182,3 +182,34 @@ fn the_on_size_changed_watch_list_is_exactly_the_frames_carrying_the_script() {
     s.run(r#"Watched:SetScript("OnSizeChanged", nil)"#).unwrap();
     assert_eq!(watched(&s), 0, "clearing the script un-watches the frame");
 }
+
+/// The size comes in the frame's own units, so an addon that sets the width it is told, as Skada's
+/// bar windows do, keeps it at any UI scale.
+#[test]
+fn a_scaled_frame_given_back_its_size_keeps_it() {
+    for scale in [0.64_f64, 0.9, 1.0, 1.15] {
+        let mut s = script();
+        s.set_screen_size(3440.0, 1440.0);
+        s.run(&format!(
+            r#"
+            Outer = CreateFrame("Frame", "ScaledOuter")
+            Outer:SetPoint("CENTER", 13, 7)
+            Outer:SetWidth(900); Outer:SetHeight(600)
+            Outer:SetScale({scale})
+            Bars = CreateFrame("Frame", "ScaledBars", Outer)
+            Bars:SetPoint("CENTER", 31, 11)
+            Bars:SetScript("OnSizeChanged", function(self, w, h) got = w self:SetWidth(w) end)
+            Bars:SetWidth(240); Bars:SetHeight(200)
+        "#
+        ))
+        .unwrap();
+        for _ in 0..200 {
+            s.resolve();
+        }
+        for read in ["Bars:GetWidth()", "got"] {
+            let w = s.eval::<f64>(&format!("return {read}")).unwrap();
+            assert!((w - 240.0).abs() < 0.01, "{read} {w} at scale {scale}");
+        }
+        assert!(s.errors().is_empty(), "{:?}", s.errors());
+    }
+}

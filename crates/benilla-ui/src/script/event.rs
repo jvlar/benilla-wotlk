@@ -144,10 +144,19 @@ pub(crate) fn fire_widget_handler(
 
 /// Drain [`Model::pending_size_changed`], queued by the resolve pass, and fire `OnSizeChanged` for
 /// each, recording errors. It drains once: a size a handler changes fires on the next resolve, as
-/// the reference's rect apply does, so a handler that grows its own frame cannot spin forever.
+/// the reference's rect apply does, so a handler that grows its own frame cannot spin forever. The
+/// size is in the frame's own units, as `GetWidth` and `SetWidth` have it: a handler that gives it
+/// back, as SpecializedLibBars does, keeps its size at any scale.
 pub(super) fn fire_size_changes(lua: &Lua) {
     let pending = std::mem::take(&mut crate::script::model_mut_of(lua).pending_size_changed);
     for (id, w, h) in pending {
+        let inv = {
+            let model = crate::script::model_mut_of(lua);
+            model.id_to_frame.get(&id).map_or(1.0, |&h| {
+                1.0 / super::object::layout_methods::eff_scale(&model, h)
+            })
+        };
+        let (w, h) = (w * inv, h * inv);
         if let Err(e) = fire(
             lua,
             id,
