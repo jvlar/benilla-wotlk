@@ -137,6 +137,24 @@ fn no_errors(s: &UiScript) {
     assert!(s.errors().is_empty(), "{:?}", s.errors());
 }
 
+/// 3.4.3 answers a range check true, false or nil. 3.3.5a's 0 is true to Lua, so LibRangeCheck read
+/// every enemy as in reach of its shortest item.
+#[test]
+fn an_out_of_range_check_is_false_to_a_classic_addon() {
+    let s = script();
+    s.run("local a = { 1, 0 } IsItemInRange = function(i) return a[i] end IsActionInRange = IsItemInRange")
+        .unwrap();
+    let seen = r#"local t = {}
+        for _, f in ipairs({ IsItemInRange, IsActionInRange }) do
+            for i = 1, 3 do t[#t + 1] = tostring(f(i, "target")) end
+        end
+        SEEN = table.concat(t, " ")"#;
+    classic(&s, seen);
+    assert_eq!(text(&s, "SEEN"), "true false nil true false nil");
+    old(&s, seen);
+    assert_eq!(text(&s, "SEEN"), "1 0 nil 1 0 nil");
+}
+
 // ── The environment ─────────────────────────────────────────────────────────────────────────
 
 #[test]

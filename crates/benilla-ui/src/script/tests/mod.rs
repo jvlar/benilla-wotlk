@@ -38,6 +38,7 @@ pub(crate) mod nameplate;
 mod numeric_shape_gate;
 mod object_model;
 mod player_state;
+mod pooled_dropdown;
 mod reference_surface;
 mod region_map;
 mod regions;
@@ -414,7 +415,7 @@ fn a_raising_handler_still_receives_the_next_error() {
     assert!(seen[2].contains("second"));
 }
 
-/// `debuglocals` (`0x819a60`) answers nothing outside the handler dispatch, and inside it packs
+/// `debuglocals` (`0x819a60`) answers `""` outside the handler dispatch, and inside it packs
 /// the frame's locals, then its upvalues, as the script layer's variable packer (`0x819300`) words
 /// them.
 #[test]
@@ -422,9 +423,9 @@ fn debuglocals_answers_inside_the_handler_dispatch_alone() {
     let mut s = crate::script::UiScript::new().unwrap();
     s.set_screen_size(1024.0, 768.0);
     assert_eq!(
-        s.eval::<i64>("return select('#', debuglocals(1))").unwrap(),
-        0,
-        "no handler dispatch, no result"
+        s.eval::<String>("return debuglocals(1)").unwrap(),
+        "",
+        "no handler dispatch, no locals"
     );
     s.run(
         r#"local up = "held"
@@ -460,8 +461,8 @@ fn debuglocals_answers_inside_the_handler_dispatch_alone() {
     assert!(at("\nup = \"held\"\n") > at("\n}\n"));
     assert!(seen.ends_with("|held"), "{seen:?}");
     assert_eq!(
-        s.eval::<i64>("return select('#', debuglocals(1))").unwrap(),
-        0,
+        s.eval::<String>("return debuglocals(1)").unwrap(),
+        "",
         "the gate closes after the dispatch"
     );
 }

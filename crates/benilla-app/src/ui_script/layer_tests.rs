@@ -518,6 +518,34 @@ fn the_error_log_collects_off_the_error_handler() {
     );
 }
 
+/// An addon's own `xpcall` with the stock handler, as CallbackHandler's safecall makes, files its
+/// error in the shown `ScriptErrorsFrame` once: the frame has locals to format and raises nothing.
+#[test]
+fn an_addons_own_xpcall_shows_its_error_and_no_other() {
+    benilla_formats::wow_data_or_skip!();
+    let _l = ENV_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (mut s, _) = production_load_with("safecall", false, "", |_| {});
+    s.set_cvar_host("scriptErrors", "1");
+    s.run(
+        r#"xpcall(function() local ctd = nil; return ctd[1] end,
+            function(err) return geterrorhandler()(err) end)"#,
+    )
+    .unwrap();
+    s.dispatch_script_errors_to_handler();
+    let filed: Vec<String> = s.eval("return ScriptErrorsFrame.messages").unwrap();
+    assert_eq!(filed.len(), 1, "{filed:?}");
+    assert!(filed[0].contains("ctd"), "{filed:?}");
+    assert_eq!(
+        s.eval::<i64>("return ScriptErrorsFrame.count[1]").unwrap(),
+        1
+    );
+    assert!(s
+        .eval::<bool>("return ScriptErrorsFrame:IsShown() == 1")
+        .unwrap());
+}
+
 /// Two different errors in one tick reach stock `ScriptErrorsFrame_Update` with the first entry's
 /// text unchanged, so it calls `ScrollingEdit_OnTextChanged` (`Blizzard_DebugTools.lua:449`) and
 /// `ScrollingEdit_OnUpdate` reads a nil `cursorOffset`, as in the reference: the box is hidden at

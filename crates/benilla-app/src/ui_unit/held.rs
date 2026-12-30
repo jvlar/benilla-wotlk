@@ -79,6 +79,7 @@ impl HeldUnits<'_> {
             }),
             (None, Some(guid)) => crate::ui_party::unheld_group_state(
                 self.group,
+                self.names,
                 guid,
                 self.self_store
                     .and_then(|store| faction_group(store, self.factions)),
@@ -356,6 +357,7 @@ impl UnitLive<'_, '_> {
             if group.members.iter().any(|m| m.guid == guid) {
                 return Some(crate::ui_party::unheld_group_state(
                     group,
+                    names,
                     guid,
                     own_group,
                     held.classes,

@@ -344,9 +344,11 @@ pub(crate) fn overlay_roles(s: &mut UnitState, m: &GroupMemberEntry) {
 
 /// The `"target"` snapshot of a group member or pet selected by guid alone: the getters read the
 /// party record, then the pet record, as for a `partyN` or `partypetN` the object manager does not
-/// hold (`0x60c2a0` answers it existing on the group test alone).
+/// hold (`0x60c2a0` answers it existing on the group test alone). A member's class, race and sex
+/// are its name record's, as the raid roster's class is: with no object nothing else holds them.
 pub(crate) fn unheld_group_state(
     group: &GroupState,
+    names: &NameCache,
     guid: u64,
     own_group: Option<String>,
     classes: Option<&benilla_formats::ChrClasses>,
@@ -359,6 +361,15 @@ pub(crate) fn unheld_group_state(
         s.selection_color = crate::target::selection_color_unheld(
             stats.is_some_and(|r| r.has_status(member_status::PVP)),
         );
+        if let Some((race, class, gender)) = names.player_traits(guid) {
+            if let Some((name, file)) = crate::ui_unit::class_names(class) {
+                (s.class, s.class_file) = (Some(name.to_string()), Some(file.to_string()));
+            }
+            if let Some((name, file)) = crate::ui_unit::race_names(race) {
+                (s.race, s.race_file) = (Some(name.to_string()), Some(file.to_string()));
+            }
+            s.sex = gender + 2;
+        }
         return Some(s);
     }
     let owner = group
@@ -1413,23 +1424,31 @@ mod tests {
             },
         );
         let types = CreatureTypeSources::default();
-        let m = unheld_group_state(&group, MEMBER, Some("Alliance".into()), None, types)
+        // The class is unknown until the name answer files it, then reads off that record.
+        let mut names = NameCache::default();
+        let unnamed = unheld_group_state(&group, &names, MEMBER, None, None, types).unwrap();
+        assert_eq!((unnamed.class_file, unnamed.race_file), (None, None));
+        names.insert_player(MEMBER, "Brisca".into(), Some((3, 2, 1)));
+        let m = unheld_group_state(&group, &names, MEMBER, Some("Alliance".into()), None, types)
             .expect("a member");
+        assert_eq!(m.class_file.as_deref(), Some("PALADIN"));
+        assert_eq!((m.race_file.as_deref(), m.sex), (Some("Dwarf"), 3));
         assert!(m.exists && m.is_player && m.is_connected);
         assert_eq!((m.guid, m.name.as_deref()), (MEMBER, Some("Brisca")));
         assert_eq!((m.health, m.max_health, m.level), (2400, 3000, 41));
         assert_eq!(m.faction_group.as_deref(), Some("Alliance"));
-        let p = unheld_group_state(&group, PET, None, None, types).expect("a pet");
+        let p = unheld_group_state(&group, &names, PET, None, None, types).expect("a pet");
         assert!(p.exists);
         assert_eq!((p.owner, p.name.as_deref()), (MEMBER, Some("Grimjaw")));
         assert_eq!((p.health, p.max_health), (70, 90));
-        assert!(unheld_group_state(&group, 0x5555, None, None, types).is_none());
+        assert!(unheld_group_state(&group, &names, 0x5555, None, None, types).is_none());
 
         // `UnitSelectionColor` off the record's PvP bit (`0x521fda`): blue, then green flagged.
         assert_eq!(m.selection_color, 0xFF00_00FF);
         group.stats.get_mut(&MEMBER).unwrap().status =
             Some((member_status::ONLINE | member_status::PVP).into());
-        let flagged = unheld_group_state(&group, MEMBER, None, None, types).expect("a member");
+        let flagged =
+            unheld_group_state(&group, &names, MEMBER, None, None, types).expect("a member");
         assert_eq!(flagged.selection_color, 0xFF00_FF00);
     }
 

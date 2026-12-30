@@ -355,6 +355,15 @@ local function twoFlags(native)
 end
 def("IsUsableAction", twoFlags(IsUsableAction))
 def("IsUsableItem", twoFlags(IsUsableItem))
+-- True, false, or nil where the range check does not apply; 3.3.5a says 1 or 0, and 0 is true to Lua.
+for _, name in ipairs({ "IsItemInRange", "IsActionInRange" }) do
+	local native = G[name]
+	def(name, function(...)
+		local near = native(...)
+		if near == nil then return nil end
+		return near == 1
+	end)
+end
 def("IsInInstance", function() local inside, kind = IsInInstance() return flag(inside), kind end)
 def("UnitDetailedThreatSituation", function(...)
 	local tanking, status, scaled, raw, value = UnitDetailedThreatSituation(...)

@@ -990,7 +990,12 @@ impl UiScript {
                 let Some(input) = layout_inputs.get(&h) else {
                     continue;
                 };
-                solver.set_frame(id, input);
+                // A frame with its points cleared keeps its last rect (below), and what is
+                // anchored to it reads that rect.
+                match resolved.get(&h) {
+                    Some(r) if input.anchors.is_empty() => solver.set_external(id, *r),
+                    _ => solver.set_frame(id, input),
+                }
             }
             solver.solve();
             for &i in &solve_frames {

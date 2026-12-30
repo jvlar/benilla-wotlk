@@ -388,7 +388,10 @@ fn install_error_handler(lua: &Lua) -> mlua::Result<()> {
 /// and bounding re-entry at [`super::ERROR_HANDLER_NESTING`].
 const REG_ERROR_HANDLER_DEPTH: &str = "benilla.error_handler_depth";
 
-/// `debuglocals([level])` (`0x819a60`): nothing outside the handler dispatch. Inside it, one string
+/// `debuglocals([level])` (`0x819a60`). Deviation: `""` outside the handler dispatch, where the
+/// reference pushes nothing. An addon that hands its own `xpcall` the stock handler, as
+/// CallbackHandler does, reaches it there, and `ScriptErrorsFrame_Update` then formats the missing
+/// locals, raises in the error frame, and hides the addon's error under its own. Inside, one string
 /// of the frame `level` up's locals, then its function's upvalues, packed by
 /// [`pack_variable`] into at most 4 KiB; `""` when there is no such frame. A level below 1 is 1,
 /// the caller.
@@ -401,7 +404,9 @@ fn install_debuglocals(lua: &Lua) -> mlua::Result<()> {
                 .unwrap_or(0)
                 == 0
             {
-                return Ok(mlua::MultiValue::new());
+                return Ok(mlua::MultiValue::from_vec(vec![Value::String(
+                    lua.create_string("")?,
+                )]));
             }
             // `lua_tonumber` and a C `int` cast: a numeric string counts, anything else is 0.
             let level = match &level {
