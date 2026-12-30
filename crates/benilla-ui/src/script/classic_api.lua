@@ -22,6 +22,31 @@ def("getglobal", function(name) return env[name] end)
 -- path, which every texture call takes too.
 local function iconID(path) return path and N.file_id and N.file_id(path) or path end
 
+-- The spells 3.4.3 numbers otherwise than 3.3.5a. Past `N` and `spellInfo` this layer holds the
+-- 3.4.3 number, which is the one Classic addons give and get.
+local renumbered = { [348704] = 53736 } -- Seal of Corruption
+local classicIDs = {}
+for classic, native in pairs(renumbered) do classicIDs[native] = classic end
+local function nativeID(id) return renumbered[tonumber(id)] or id end
+local function classicID(id) return classicIDs[id] or id end
+local function spellInfo(id) return G.GetSpellInfo(nativeID(id)) end
+for _, name in ipairs({ "known", "usable", "current", "has_range", "in_range", "base_cooldown", "control" }) do
+	local native = N[name]
+	N[name] = function(id, ...) return native(nativeID(id), ...) end
+end
+for _, name in ipairs({ "event_spell", "cast_spell", "form_spell", "item_spell", "talent_spell" }) do
+	local native = N[name]
+	N[name] = function(...) return classicID((native(...))) end
+end
+local nativeSpell = N.spell
+-- 3.3.5a raises for a missing spell; 3.4.x answers nothing.
+function N.spell(spell, ...)
+	if spell == nil then return end
+	if (...) == nil then spell = nativeID(spell) end
+	local id, pet = nativeSpell(spell, ...)
+	return classicID(id), pet
+end
+
 local function flag(v) return (v and v ~= 0) and true or false end
 
 -- ── Lua and utility layer ───────────────────────────────────────────────────────────────────
@@ -415,7 +440,7 @@ local BOOK = BOOKTYPE_SPELL or "spell"
 local function GetSpellInfo(...)
 	local id, pet = N.spell(...)
 	if not id then return end
-	local name, _, icon, _, _, _, castTime, minRange, maxRange = G.GetSpellInfo(id)
+	local name, _, icon, _, _, _, castTime, minRange, maxRange = spellInfo(id)
 	icon = iconID(icon)
 	if name then return name, nil, icon, castTime, minRange or 0, maxRange or 0, id, icon end
 end
@@ -426,16 +451,22 @@ def("GetSpellTexture", function(...)
 end)
 def("GetSpellSubtext", function(...)
 	local id = N.spell(...)
-	if id then return (select(2, G.GetSpellInfo(id))) end
+	if id then return (select(2, spellInfo(id))) end
 end)
 def("GetSpellCooldown", function(spell, book)
 	local start, duration, enabled
 	if book == nil then
-		start, duration, enabled = GetSpellCooldown(spell)
+		if spell == nil then return end
+		start, duration, enabled = GetSpellCooldown(nativeID(spell))
 	else
 		start, duration, enabled = GetSpellCooldown(spell, book)
 	end
 	if start then return start, duration, enabled, 1 end
+end)
+def("GetSpellLink", function(spell, book)
+	if spell == nil then return end
+	if book == nil then return GetSpellLink(nativeID(spell)) end
+	return GetSpellLink(spell, book)
 end)
 def("IsUsableSpell", function(...)
 	local id, pet = N.spell(...)
@@ -468,7 +499,7 @@ local powerTokens = { [-2] = "HEALTH", [0] = "MANA", "RAGE", "FOCUS", "ENERGY", 
 def("GetSpellPowerCost", function(...)
 	local id = N.spell(...)
 	if not id then return end
-	local _, _, _, cost, funnel, power = G.GetSpellInfo(id)
+	local _, _, _, cost, funnel, power = spellInfo(id)
 	if not cost then return end
 	if power > 2147483647 then power = power - 4294967296 end
 	local costs = {}
@@ -503,7 +534,7 @@ def("GetSpellBookItemName", function(slot, book)
 	if not tonumber(slot) then slot = slotOf((N.spell(slot))) end
 	local id = slot and N.spell(slot, book or BOOK)
 	if not id then return end
-	local name, rank = G.GetSpellInfo(id)
+	local name, rank = spellInfo(id)
 	return name, rank, id
 end)
 def("GetSpellBookItemInfo", function(slot, book)
@@ -549,7 +580,7 @@ def("IsSpellKnownOrOverridesKnown", IsSpellKnown)
 
 def("GetActionInfo", function(slot)
 	local kind, id, book, spell = GetActionInfo(slot)
-	if kind == "spell" then return kind, spell, book end
+	if kind == "spell" then return kind, classicID(spell), book end
 	return kind, id, book, spell
 end)
 def("GetMacroSpell", function(macro)
@@ -623,7 +654,7 @@ local function losses(unit)
 	if UnitIsUnit(unit, "player") then
 		for _, l in ipairs(N.lockouts()) do
 			if l.start + l.duration > GetTime() then
-				local _, _, icon = G.GetSpellInfo(l.spell)
+				local _, _, icon = spellInfo(l.spell)
 				list[#list + 1] = loss("SCHOOL_INTERRUPT", l.spell, icon, l.start, l.duration, l.school)
 			end
 		end
@@ -642,6 +673,7 @@ def("C_LossOfControl", {
 
 local function aura(name, _, icon, count, kind, duration, expires, caster, stealable, _, id)
 	if not name then return end
+	id = classicID(id)
 	return name, iconID(icon), count, kind, duration, expires, caster, flag(stealable), false, id,
 		N.known(id or 0), caster ~= nil and caster:sub(1, 4) == "boss",
 		caster ~= nil and flag(UnitPlayerControlled(caster)), false, 1
@@ -894,7 +926,9 @@ local function shapeLog()
 	local n = logCount + 3
 	-- `at` is the suffix's first value, past the spell or environment prefix.
 	local at = 15
-	if swing[sub] then at = 12 elseif sub:sub(1, 13) == "ENVIRONMENTAL" then at = 13 end
+	if swing[sub] then at = 12
+	elseif sub:sub(1, 13) == "ENVIRONMENTAL" then at = 13
+	else out[12] = classicID(out[12]) end
 	if sub:sub(-7) == "_DAMAGE" or sub == "DAMAGE_SHIELD" or sub == "DAMAGE_SPLIT" then
 		for i = at + 6, at + 8 do out[i] = flag(out[i]) end
 		out[at + 9] = offHand
@@ -1004,8 +1038,18 @@ function FrameEvents:IsEventRegistered(event)
 	local wanted = frames[self].events[event]
 	return wanted ~= nil or frames[self].all == true
 end
+-- 3.4.x turns a frame's mouse or wheel on as it is given a handler for it.
+local inputs = {
+	onenter = "EnableMouse", onleave = "EnableMouse", onmousedown = "EnableMouse", onmouseup = "EnableMouse",
+	onmousewheel = "EnableMouseWheel",
+}
 function FrameEvents:SetScript(script, handler)
-	if type(script) ~= "string" or script:lower() ~= "onevent" then return natives.SetScript(self, script, handler) end
+	if type(script) ~= "string" or script:lower() ~= "onevent" then
+		natives.SetScript(self, script, handler)
+		local enable = handler and type(script) == "string" and inputs[script:lower()]
+		if enable then self[enable](self, true) end
+		return
+	end
 	frames[self].handler = handler
 	return natives.SetScript(self, script, handler and onEvent or nil)
 end
@@ -1191,7 +1235,7 @@ function SpellMixin:GetSpellName() return (env.GetSpellInfo(self.spellID)) end
 function SpellMixin:GetSpellSubtext() return env.GetSpellSubtext(self.spellID) end
 function SpellMixin:GetSpellTexture() return (env.GetSpellTexture(self.spellID)) end
 function SpellMixin:GetSpellDescription() return env.GetSpellDescription(self.spellID) end
-function SpellMixin:IsSpellEmpty() return not self.spellID or G.GetSpellInfo(self.spellID) == nil end
+function SpellMixin:IsSpellEmpty() return not self.spellID or spellInfo(self.spellID) == nil end
 function SpellMixin:IsSpellDataCached() return not self:IsSpellEmpty() end
 function SpellMixin:ContinueOnSpellLoad(func)
 	if type(func) ~= "function" or self:IsSpellEmpty() then error("Usage: NonEmptySpell:ContinueOnSpellLoad(callbackFunction)", 2) end
@@ -1249,22 +1293,22 @@ end })
 
 local reader
 def("GetSpellDescription", function(id)
-	if not id or not G.GetSpellInfo(id) then return end
+	if not id or not spellInfo(id) then return end
 	if not reader then
 		reader = nativeCreateFrame("GameTooltip", "BenillaClassicSpellText", nil, "GameTooltipTemplate")
 	end
 	reader:SetOwner(UIParent, "ANCHOR_NONE")
-	reader:SetHyperlink("spell:" .. id)
+	reader:SetHyperlink("spell:" .. nativeID(id))
 	local lines = reader:NumLines()
 	-- The description is the tooltip's last line; the first is the name.
 	local line = lines > 1 and G["BenillaClassicSpellTextTextLeft" .. lines]
 	return line and line:GetText() or ""
 end)
 def("C_Spell", {
-	IsSpellDataCached = function(id) return G.GetSpellInfo(id) ~= nil end,
-	DoesSpellExist = function(id) return G.GetSpellInfo(id) ~= nil end,
+	IsSpellDataCached = function(id) return spellInfo(id) ~= nil end,
+	DoesSpellExist = function(id) return spellInfo(id) ~= nil end,
 	RequestLoadSpellData = function(id)
-		schedule(0, function() raise("SPELL_DATA_LOAD_RESULT", id, G.GetSpellInfo(id) ~= nil) end)
+		schedule(0, function() raise("SPELL_DATA_LOAD_RESULT", id, spellInfo(id) ~= nil) end)
 	end,
 })
 

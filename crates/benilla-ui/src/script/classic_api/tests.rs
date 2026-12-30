@@ -54,6 +54,12 @@ impl SpellInfoSource for Fixed {
     }
 
     fn spell_info(&self, spell_id: u32, _pet: bool) -> Option<SpellInfo> {
+        if spell_id == 53736 {
+            return Some(SpellInfo {
+                name: "Seal of Corruption".into(),
+                ..Default::default()
+            });
+        }
         (spell_id == 133).then(|| SpellInfo {
             name: "Fireball".into(),
             rank: "Rank 1".into(),
@@ -1384,4 +1390,51 @@ fn an_atlas_answers_the_art_standing_in_for_it() {
          Atlas = Join(a.file, a.width, a.rightTexCoord, tostring((C_Texture.GetAtlasInfo('No-Such-Atlas'))))",
     );
     assert_eq!(text(&s, "Atlas"), "132362|32|1|nil");
+}
+
+/// 3.4.3 numbers Seal of Corruption 348704, 3.3.5a 53736: a Classic addon gives and gets the
+/// first, a 3.3.5a one the second.
+#[test]
+fn a_renumbered_spell_answers_to_its_classic_id() {
+    let mut s = controlled(vec![]);
+    s.set_player_auras(vec![debuff(53736)]);
+    classic(
+        &s,
+        "local name, _, _, _, _, _, id = GetSpellInfo(348704)
+         Seal = Join(name, id, (select(10, UnitDebuff('player', 1))))",
+    );
+    old(&s, "OldSeal = (select(11, UnitDebuff('player', 1)))");
+    assert_eq!(text(&s, "Seal"), "Seal of Corruption|348704|348704");
+    assert_eq!(text(&s, "tostring(OldSeal)"), "53736");
+}
+
+#[test]
+fn a_missing_spell_answers_nothing_instead_of_raising() {
+    let s = script();
+    classic(
+        &s,
+        "Counts = Join(select('#', GetSpellInfo(nil)), select('#', GetSpellTexture(nil)),
+             select('#', GetSpellCooldown(nil)), tostring(IsUsableSpell(nil)))",
+    );
+    assert_eq!(text(&s, "Counts"), "0|0|0|false");
+}
+
+/// A mouse handler set from Lua turns the mouse on in 3.4.x, and not in 3.3.5a.
+#[test]
+fn a_mouse_handler_turns_the_mouse_on() {
+    let s = script();
+    let ask = "local out = {}
+        for _, k in ipairs({ 'OnEnter', 'OnLeave', 'OnMouseDown', 'OnMouseUp', 'OnShow' }) do
+            local f = CreateFrame('Frame')
+            f:EnableMouse(false)
+            f:SetScript(k, function() end)
+            tinsert(out, f:IsMouseEnabled() and 1 or 0)
+        end
+        local w = CreateFrame('Frame')
+        w:SetScript('OnMouseWheel', function() end)
+        tinsert(out, w:IsMouseWheelEnabled() and 1 or 0)";
+    s.run("tinsert = table.insert").unwrap();
+    classic(&s, &format!("{ask} Mouse = table.concat(out)"));
+    old(&s, &format!("{ask} OldMouse = table.concat(out)"));
+    assert_eq!(text(&s, "Mouse .. '|' .. OldMouse"), "111101|000000");
 }
