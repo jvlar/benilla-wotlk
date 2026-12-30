@@ -1578,8 +1578,8 @@ fn interact(dispatch: &mut Dispatch, press: &PressPick, mut select: Select) {
     // A mid-combat click on a vendor or corpse switches and stops, never swings; the sword, not the
     // fork, as the re-swing also needs the player's own legs. Deref'd only where it commits: a leg
     // that does not select leaves the change tick alone.
-    // A seam write's signal fires into the VM this system holds, in turn.
-    let mut unheld: Vec<&'static str> = Vec::new();
+    // A seam write's signal joins the handler queue and fires as this one-shot returns: a listener
+    // run here would find the `World` this system holds borrowed.
     let commit = |seam: &mut crate::creature_anim::AttackSeam,
                   selection: &mut ResMut<Selection>,
                   sink: &mut dyn crate::ui_action::signals::SignalSink| {
@@ -1597,12 +1597,9 @@ fn interact(dispatch: &mut Dispatch, press: &PressPick, mut select: Select) {
     };
     let mut outcome = match &mut select {
         Select::First(selection) => {
-            let sink: &mut dyn crate::ui_action::signals::SignalSink =
-                match dispatch.service.script.as_deref_mut() {
-                    Some(script) => script,
-                    None => &mut unheld,
-                };
-            commit(&mut dispatch.seam, selection, sink)
+            let outcome = commit(&mut dispatch.seam, selection, &mut *dispatch.feedback.ui);
+            dispatch.feedback.fire_raised();
+            outcome
         }
         Select::OnAttack(_) => scan::CommitOutcome::default(),
     };
@@ -1638,12 +1635,8 @@ fn interact(dispatch: &mut Dispatch, press: &PressPick, mut select: Select) {
                 // StartAttack's own select, past its gates and before the swing: the click's
                 // commit, with its stop and re-swing mid-combat.
                 if let Select::OnAttack(selection) = &mut select {
-                    let sink: &mut dyn crate::ui_action::signals::SignalSink =
-                        match dispatch.service.script.as_deref_mut() {
-                            Some(script) => script,
-                            None => &mut unheld,
-                        };
-                    outcome = commit(&mut dispatch.seam, selection, sink);
+                    outcome = commit(&mut dispatch.seam, selection, &mut *dispatch.feedback.ui);
+                    dispatch.feedback.fire_raised();
                 }
                 debug!("right-click attack: {guid:#x}");
                 // The combat enter (`0x73154a`), silent when the click can walk in.
@@ -1652,12 +1645,10 @@ fn interact(dispatch: &mut Dispatch, press: &PressPick, mut select: Select) {
                     // The reference's body through the seam; `swung` means the commit's re-swing
                     // already went out, which the reference keeps from sending twice.
                     let engaged = me.is_some_and(|(_, _, e)| e);
-                    let sink: &mut dyn crate::ui_action::signals::SignalSink =
-                        match dispatch.service.script.as_deref_mut() {
-                            Some(script) => script,
-                            None => &mut unheld,
-                        };
-                    dispatch.seam.start(guid, engaged || outcome.swung, sink);
+                    dispatch
+                        .seam
+                        .start(guid, engaged || outcome.swung, &mut *dispatch.feedback.ui);
+                    dispatch.feedback.fire_raised();
                 }
             }
         }
@@ -4043,6 +4034,82 @@ mod tests {
             .write(WorldRightClick);
         world.run_system_once(act_on_right_click).unwrap();
         (world, rx)
+    }
+
+    /// A right-click on a new enemy with the auto-shot on ends the shot, whose events fire once the
+    /// click's step has let the `World` go: a listener reads its action bar in each.
+    #[test]
+    fn a_right_click_off_the_auto_shots_target_lets_its_listeners_read_the_bar() {
+        let (mut world, _vendor, _rx) = walking_world(Vec3::new(14.0, 0.0, 0.0), false);
+        let script = benilla_ui::script::UiScript::new().unwrap();
+        script
+            .run(
+                r#"SEEN, FAILED = {}, {}
+                local f = CreateFrame("Frame")
+                f:RegisterAllEvents()
+                f:SetScript("OnEvent", function(_, e)
+                    SEEN[#SEEN + 1] = e
+                    local ok, err = pcall(IsAttackAction, 1)
+                    if not ok then FAILED[#FAILED + 1] = e .. ": " .. tostring(err) end
+                end)"#,
+            )
+            .unwrap();
+        world.insert_non_send_resource(script);
+        let old = world
+            .spawn((Guid(BOAR), store(&[(F_HEALTH, 100), (F_MAXHEALTH, 100)])))
+            .id();
+        {
+            let mut selection = world.resource_mut::<Selection>();
+            selection.target = Some(old);
+            selection.guid = Some(BOAR);
+        }
+        let me = world
+            .query_filtered::<Entity, With<SelfPlayer>>()
+            .single(&world)
+            .unwrap();
+        world
+            .entity_mut(me)
+            .insert(crate::creature_anim::Engaged(BOAR));
+        {
+            let mut repeat = world.resource_mut::<crate::spell::AutoRepeatActive>();
+            repeat.set_ranged(Some(75), &mut Vec::new());
+        }
+        let wolf = world
+            .spawn((
+                Guid(WOLF),
+                store(&[(F_HEALTH, 100), (F_MAXHEALTH, 100)]),
+                Transform::from_xyz(0.0, 0.0, -20.0),
+            ))
+            .id();
+        *world.resource_mut::<PressPick>() = PressPick {
+            hovered: Hovered {
+                target: Some(wolf),
+                guid: Some(WOLF),
+                distance: 20.0,
+                ..Hovered::default()
+            },
+            cursor: WorldCursor {
+                kind: cursor_mode::CursorKind::Speak,
+                unable: false,
+            },
+            attack_fork: cursor_mode::AttackFork(false),
+            ..PressPick::default()
+        };
+        world
+            .resource_mut::<Messages<WorldRightClick>>()
+            .write(WorldRightClick);
+        // The world frame's `TurnOrActionStop`: the click runs inside a Lua verb, the `World` lent.
+        crate::ui_script::safe_world::lend(&mut world, |_| {
+            crate::ui_script::safe_world::with_world(act_on_right_click)
+        });
+        let vm = world.non_send_resource::<benilla_ui::script::UiScript>();
+        assert_eq!(
+            vm.eval::<String>("return table.concat(FAILED, ' ')")
+                .unwrap(),
+            ""
+        );
+        let seen: String = vm.eval("return table.concat(SEEN, ' ')").unwrap();
+        assert!(seen.contains("STOP_AUTOREPEAT_SPELL"), "{seen}");
     }
 
     /// Out of melee the walk arms before the swing, stopping at the enemy's reach less its offset.
