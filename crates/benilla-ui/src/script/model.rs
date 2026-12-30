@@ -889,6 +889,10 @@ pub(crate) struct Model {
     /// The condition groups `SecureCmdOptionParse` has parsed, by text (`0x5f0ed2`): a group's
     /// first parse posts its unknown names' lines; the VM's end clears them (`0x566530`).
     pub(crate) macro_condition_groups: std::collections::HashSet<String>,
+    /// `ReloadUI` built this VM.
+    pub(crate) reloading_ui: bool,
+    /// The school lockouts, for the Classic API's `C_LossOfControl`.
+    pub(crate) school_lockouts: Vec<super::classic_api::SchoolLockout>,
 }
 
 impl Model {
@@ -1413,6 +1417,8 @@ impl Model {
             target_signalled: None,
             #[cfg(any(test, feature = "fixtures"))]
             player_auras: Vec::new(),
+            reloading_ui: false,
+            school_lockouts: Vec::new(),
             #[cfg(any(test, feature = "fixtures"))]
             unit_auras: HashMap::new(),
             focus: 0,

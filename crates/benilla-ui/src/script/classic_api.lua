@@ -573,10 +573,63 @@ end)
 def("CastingInfo", function() return env.UnitCastingInfo("player") end)
 def("ChannelInfo", function() return env.UnitChannelInfo("player") end)
 
--- NO DATA: 3.3.5a tracks no loss-of-control list.
+-- Loss of control, read off the harmful auras and the school lockouts. A type's priority and
+-- English text; 3.3.5a has none of these strings. displayType 2 is "full duration".
+-- NO DATA: auraInstanceID; the client's own priority table, so these ranks are a choice.
+local controls = {}
+for priority, list in pairs({
+	[6] = "POSSESS=Possessed CHARM=Charmed",
+	[5] = "STUN=Stunned STUN_MECHANIC=Stunned FEAR=Feared FEAR_MECHANIC=Feared HORROR=Horrified TURN_UNDEAD=Feared CONFUSE=Confused DISORIENT=Disoriented INCAPACITATE=Incapacitated POLYMORPH=Polymorphed SLEEP=Asleep SAP=Sapped SHACKLE_UNDEAD=Shackled FREEZE=Frozen BANISH=Banished CYCLONE=Cycloned",
+	[4] = "PACIFYSILENCE=Disabled SCHOOL_INTERRUPT=Interrupted",
+	[3] = "SILENCE=Silenced",
+	[2] = "PACIFY=Pacified DISARM=Disarmed",
+	[1] = "ROOT=Rooted",
+}) do
+	for kind, text in list:gmatch("(%S+)=(%S+)") do controls[kind] = { priority, text } end
+end
+local function loss(kind, spell, icon, start, duration, school)
+	local info = controls[kind]
+	-- Cyclone is a banish the client words by its spell.
+	local key = "LOSS_OF_CONTROL_DISPLAY_" .. (spell == 33786 and "CYCLONE" or kind)
+	return {
+		locType = kind, spellID = spell, iconTexture = iconID(icon), lockoutSchool = school or 0,
+		displayText = G[key] or (spell == 33786 and "Cycloned" or info[2]), priority = info[1], displayType = 2,
+		startTime = start, duration = duration, timeRemaining = start and math.max(start + duration - GetTime(), 0),
+	}
+end
+local function before(a, b)
+	if a.priority ~= b.priority then return a.priority > b.priority end
+	local left, right = a.timeRemaining or math.huge, b.timeRemaining or math.huge
+	if left ~= right then return left > right end
+	return a.spellID < b.spellID
+end
+local function losses(unit)
+	local list = {}
+	for i = 1, 40 do
+		local name, _, icon, _, _, duration, expires, _, _, _, id = G.UnitDebuff(unit, i)
+		if not name then break end
+		local kind = N.control(id or 0)
+		if kind then
+			local timed = duration and duration > 0
+			list[#list + 1] = loss(kind, id, icon, timed and expires - duration or nil, timed and duration or nil)
+		end
+	end
+	if UnitIsUnit(unit, "player") then
+		for _, l in ipairs(N.lockouts()) do
+			if l.start + l.duration > GetTime() then
+				local _, _, icon = G.GetSpellInfo(l.spell)
+				list[#list + 1] = loss("SCHOOL_INTERRUPT", l.spell, icon, l.start, l.duration, l.school)
+			end
+		end
+	end
+	table.sort(list, before)
+	return list
+end
 def("C_LossOfControl", {
-	GetActiveLossOfControlData = function() return nil end,
-	GetActiveLossOfControlDataCount = function() return 0 end,
+	GetActiveLossOfControlData = function(index) return losses("player")[index] end,
+	GetActiveLossOfControlDataCount = function() return #losses("player") end,
+	GetActiveLossOfControlDataByUnit = function(unit, index) return losses(unit)[index] end,
+	GetActiveLossOfControlDataCountByUnit = function(unit) return #losses(unit) end,
 })
 
 -- ── Auras ───────────────────────────────────────────────────────────────────────────────────
@@ -758,6 +811,7 @@ local sources = {
 local raised = {
 	PLAYER_STARTED_MOVING = true, PLAYER_STOPPED_MOVING = true, GET_ITEM_INFO_RECEIVED = true,
 	SPELL_DATA_LOAD_RESULT = true, ITEM_DATA_LOAD_RESULT = true,
+	LOSS_OF_CONTROL_ADDED = true, LOSS_OF_CONTROL_UPDATE = true,
 }
 local outcomes = {}
 for modern, list in pairs(sources) do
@@ -790,18 +844,21 @@ shapes.UNIT_SPELLCAST_SENT = function(unit, _, _, target)
 end
 shapes.UI_ERROR_MESSAGE = function(message) return 0, message end
 shapes.UI_INFO_MESSAGE = function(message) return 0, message end
--- 3.3.5a starts a fresh Lua state for a login and a reload alike, so the state's first entry
--- reads as the login and a later one, a zone change, as neither.
+-- A login and a reload each start a fresh Lua state, whose first entry is one of the two and a
+-- later one, a zone change, neither.
 local entries = 0
-shapes.PLAYER_ENTERING_WORLD = function() return entries <= 1, false end
+shapes.PLAYER_ENTERING_WORLD = function()
+	local first, reload = entries <= 1, N.reloading()
+	return first and not reload, first and reload
+end
 
 -- The combat log. 3.4.x raises the event bare and answers the entry to a call, with a hidden-caster
 -- flag and each side's raid mark, which 3.3.5a packs into the unit flags' bits 20 to 27.
-local log, logCount, logShaped = {}, 0, {}
+local log, logCount, logShaped, offHand = {}, 0, {}, false
 local function keep(...)
 	logCount = select("#", ...)
 	for i = 1, logCount do log[i] = (select(i, ...)) end
-	logShaped.n = nil
+	logShaped.n, offHand = nil, N.event_off_hand()
 end
 local function side(flags)
 	local marks = floor((flags or 0) / 0x100000) % 0x100
@@ -825,10 +882,10 @@ local function shapeLog()
 	if swing[sub] then at = 12 elseif sub:sub(1, 13) == "ENVIRONMENTAL" then at = 13 end
 	if sub:sub(-7) == "_DAMAGE" or sub == "DAMAGE_SHIELD" or sub == "DAMAGE_SPLIT" then
 		for i = at + 6, at + 8 do out[i] = flag(out[i]) end
-		out[at + 9] = false
+		out[at + 9] = offHand
 		n = at + 9
 	elseif sub:sub(-7) == "_MISSED" then
-		out[at + 2], out[at + 1], out[at + 3] = out[at + 1], false, false
+		out[at + 2], out[at + 1], out[at + 3] = out[at + 1], offHand, false
 		n = at + 3
 	elseif sub:sub(-5) == "_HEAL" then
 		out[at + 3] = flag(out[at + 3])
@@ -1188,8 +1245,24 @@ natives.SetScript(hub, "OnEvent", function(_, event)
 	slots, talents = nil, nil
 	if event == "PLAYER_ENTERING_WORLD" then entries = entries + 1 end
 end)
+-- ADDED for a control not held the frame before, UPDATE for any change.
+local held, heldSignature = {}, ""
+local function watchControl()
+	local now, signature, added = {}, "", {}
+	for i, l in ipairs(losses("player")) do
+		local key = l.spellID .. ":" .. l.lockoutSchool
+		now[key] = true
+		if not held[key] then added[#added + 1] = i end
+		signature = signature .. key .. ":" .. (l.startTime or 0) .. ";"
+	end
+	local changed = signature ~= heldSignature
+	held, heldSignature = now, signature
+	for _, i in ipairs(added) do raise("LOSS_OF_CONTROL_ADDED", "player", i) end
+	if changed then raise("LOSS_OF_CONTROL_UPDATE", "player") end
+end
 local moving = false
 natives.SetScript(hub, "OnUpdate", function()
+	watchControl()
 	local now = GetTime()
 	runTimers(now)
 	if #queue > 0 or next(waiting) then askItems(now) end

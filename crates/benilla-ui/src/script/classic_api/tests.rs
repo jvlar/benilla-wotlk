@@ -43,6 +43,15 @@ const STUBS: &str = r##"
 struct Fixed;
 
 impl SpellInfoSource for Fixed {
+    fn spell_control(&self, spell_id: u32) -> Option<&'static str> {
+        match spell_id {
+            122 => Some("ROOT"),
+            408 => Some("STUN_MECHANIC"),
+            33786 => Some("BANISH"),
+            _ => None,
+        }
+    }
+
     fn spell_info(&self, spell_id: u32, _pet: bool) -> Option<SpellInfo> {
         (spell_id == 133).then(|| SpellInfo {
             name: "Fireball".into(),
@@ -974,4 +983,154 @@ fn the_file_id_natives_answer_both_ways() {
     "#,
     )
     .unwrap();
+}
+
+// ── Off hand ────────────────────────────────────────────────────────────────────────────────
+
+#[test]
+fn an_off_hand_swing_reads_as_one() {
+    let mut s = script();
+    classic(
+        &s,
+        "local f = CreateFrame('Frame'); f:RegisterEvent('COMBAT_LOG_EVENT_UNFILTERED')
+         f:SetScript('OnEvent', function()
+             local info = { CombatLogGetCurrentEventInfo() }
+             Got = Join(select(12, unpack(info, 1, table.maxn(info)))) end)",
+    );
+    let miss = CombatLogInfo {
+        miss: Some(Miss {
+            kind: MissType::Dodge,
+            amount: None,
+        }),
+        ..CombatLogInfo::default()
+    };
+    let cases = [
+        (
+            CombatLogEvent::SwingDamage,
+            damage(17, 0, 0, false),
+            "17|0|4|nil|nil|nil|false|false|false|",
+            "",
+        ),
+        (CombatLogEvent::SwingMissed, miss, "DODGE|", "|nil|false"),
+    ];
+    for (event, info, before, after) in cases {
+        for off_hand in [true, false] {
+            let args = entry(event, false, info.clone()).event_args("Unknown");
+            s.with_event_off_hand(off_hand, |s| {
+                s.fire_event("COMBAT_LOG_EVENT_UNFILTERED", args)
+            });
+            no_errors(&s);
+            assert_eq!(text(&s, "Got"), format!("{before}{off_hand}{after}"));
+        }
+    }
+}
+
+// ── World entry ─────────────────────────────────────────────────────────────────────────────
+
+#[test]
+fn player_entering_world_tells_a_login_a_reload_and_a_zone_change_apart() {
+    for (reload, first) in [(false, "true|false"), (true, "false|true")] {
+        let mut s = script();
+        s.set_reloading_ui(reload);
+        classic(&s, LISTENER);
+        classic(&s, "F:RegisterEvent('PLAYER_ENTERING_WORLD')");
+        s.fire_event("PLAYER_ENTERING_WORLD", vec![]);
+        s.fire_event("PLAYER_ENTERING_WORLD", vec![]);
+        assert_eq!(
+            seen(&s),
+            format!("PLAYER_ENTERING_WORLD|{first} PLAYER_ENTERING_WORLD|false|false")
+        );
+    }
+}
+
+// ── Loss of control ─────────────────────────────────────────────────────────────────────────
+
+/// A harmful aura of `id` with ten seconds from 100.
+fn debuff(id: u32) -> AuraState {
+    AuraState {
+        spell_id: id,
+        name: Some(format!("Aura{id}")),
+        icon: Some("Icon".into()),
+        duration: 10.0,
+        expiration_time: 110.0,
+        ..Default::default()
+    }
+}
+
+/// A VM at `GetTime()` 104 with `auras` on the player.
+fn controlled(auras: Vec<AuraState>) -> UiScript {
+    let mut s = script();
+    s.set_now(104.0);
+    s.set_unit(
+        "player",
+        Some(UnitState {
+            exists: true,
+            has_object: true,
+            player_controlled: true,
+            ..Default::default()
+        }),
+    );
+    s.set_player_auras(auras);
+    classic(
+        &s,
+        "function Loss(i)
+             local d = C_LossOfControl.GetActiveLossOfControlData(i)
+             if not d then return 'nil' end
+             return Join(d.locType, d.spellID, d.displayText, d.iconTexture, d.startTime,
+                 d.timeRemaining, d.duration, d.lockoutSchool, d.priority, d.displayType)
+         end",
+    );
+    s
+}
+
+#[test]
+fn loss_of_control_lists_the_controlling_auras_by_priority() {
+    let s = controlled(vec![debuff(122), debuff(1243), debuff(408), debuff(33786)]);
+    classic(
+        &s,
+        "N = C_LossOfControl.GetActiveLossOfControlDataCount(); A, B, C, D = Loss(1), Loss(2), Loss(3), Loss(4)
+         U = C_LossOfControl.GetActiveLossOfControlDataCountByUnit('player')
+         V = C_LossOfControl.GetActiveLossOfControlDataByUnit('player', 1).spellID",
+    );
+    assert_eq!(text(&s, "Join(N, U, V)"), "3|3|408");
+    assert_eq!(
+        text(&s, "A"),
+        "STUN_MECHANIC|408|Stunned|Icon|100|6|10|0|5|2"
+    );
+    assert_eq!(text(&s, "B"), "BANISH|33786|Cycloned|Icon|100|6|10|0|5|2");
+    assert_eq!(text(&s, "C"), "ROOT|122|Rooted|Icon|100|6|10|0|1|2");
+    assert_eq!(text(&s, "D"), "nil");
+}
+
+#[test]
+fn a_school_lockout_is_listed_until_it_runs_out() {
+    let mut s = controlled(Vec::new());
+    s.add_school_lockout(133, 4, 8.0);
+    classic(&s, "A = Loss(1)");
+    assert_eq!(
+        text(&s, "A"),
+        r"SCHOOL_INTERRUPT|133|Interrupted|135812|104|8|8|4|4|2"
+    );
+    s.set_now(112.0);
+    classic(&s, "N = C_LossOfControl.GetActiveLossOfControlDataCount()");
+    assert_eq!(s.eval::<i64>("return N").unwrap(), 0);
+}
+
+#[test]
+fn loss_of_control_events_announce_a_new_control_and_each_change() {
+    let mut s = controlled(Vec::new());
+    classic(&s, LISTENER);
+    classic(
+        &s,
+        "F:RegisterEvent('LOSS_OF_CONTROL_ADDED'); F:RegisterEvent('LOSS_OF_CONTROL_UPDATE')",
+    );
+    s.set_player_auras(vec![debuff(408)]);
+    s.tick(0.0);
+    s.tick(0.0);
+    s.set_player_auras(Vec::new());
+    s.tick(0.0);
+    assert_eq!(
+        seen(&s),
+        "LOSS_OF_CONTROL_ADDED|player|1 LOSS_OF_CONTROL_UPDATE|player LOSS_OF_CONTROL_UPDATE|player"
+    );
 }

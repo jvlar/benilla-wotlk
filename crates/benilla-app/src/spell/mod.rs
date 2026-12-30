@@ -21,6 +21,7 @@ mod dest_loc;
 pub(crate) mod group_relation;
 mod inflight;
 pub(crate) mod learn_place;
+pub(crate) mod lockout;
 mod mods;
 pub(crate) mod multicast;
 pub(crate) mod net;

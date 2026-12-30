@@ -275,11 +275,14 @@ pub(crate) fn send(world: &mut World) {
         if let Some(unknown) = unknown {
             // `0x74e290`'s values, the filter read at the push (`0x74f95e`).
             let (args, passes) = (e.event_args(&unknown), log.store.passes(e));
+            let off_hand = e.info.off_hand;
             crate::ui_script::live::with_live_world(world, |script| {
-                if passes {
-                    script.fire_event("COMBAT_LOG_EVENT", args.clone());
-                }
-                script.fire_event("COMBAT_LOG_EVENT_UNFILTERED", args);
+                script.with_event_off_hand(off_hand, |script| {
+                    if passes {
+                        script.fire_event("COMBAT_LOG_EVENT", args.clone());
+                    }
+                    script.fire_event("COMBAT_LOG_EVENT_UNFILTERED", args);
+                });
             });
         }
         // 12340 bug: a listener's clear nulls the cursor (`0x7503a8`) that 12340 then reads and dereferences (`0x74fa09`, `0x74fa0f`); the loop ends here.

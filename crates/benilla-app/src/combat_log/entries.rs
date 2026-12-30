@@ -227,6 +227,7 @@ pub(crate) fn swing_entry(s: &AttackerState) -> Option<(CombatLogEvent, CombatLo
     }
     if matches!(s.victim_state, 1 | 5) && s.damage != 0 {
         let info = CombatLogInfo {
+            off_hand: s.hit_info & hit_info::OFFHAND != 0,
             damage: Some(Damage {
                 amount: s.damage as i32,
                 overkill: s.overkill as i32,
@@ -264,6 +265,7 @@ pub(crate) fn swing_entry(s: &AttackerState) -> Option<(CombatLogEvent, CombatLo
         CombatLogEvent::SwingMissed,
         CombatLogInfo {
             miss: Some(kind),
+            off_hand: s.hit_info & hit_info::OFFHAND != 0,
             ..CombatLogInfo::default()
         },
     ))
@@ -420,6 +422,17 @@ mod tests {
         .expect("a hit logs damage");
         assert_eq!((d.amount, d.overkill, d.school), (15, 7, 1));
         assert!(d.critical && d.crushing && !d.glancing);
+    }
+
+    #[test]
+    fn an_off_hand_swing_is_marked() {
+        for hit in [hit_info::AFFECTS_VICTIM, hit_info::MISS] {
+            for off in [0, hit_info::OFFHAND] {
+                let s = swing(hit | off, 1, u32::from(hit != hit_info::MISS));
+                let (_, info) = swing_entry(&s).unwrap();
+                assert_eq!(info.off_hand, off != 0);
+            }
+        }
     }
 
     #[test]

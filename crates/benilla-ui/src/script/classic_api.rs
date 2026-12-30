@@ -22,6 +22,18 @@ thread_local! {
     /// The spell of the `UNIT_SPELLCAST_*` event now firing, 0 outside one: 3.3.5a passes the
     /// name and rank where 3.4.x passes the id.
     static EVENT_SPELL: Cell<u32> = const { Cell::new(0) };
+    /// Whether the combat-log entry now firing is an off-hand one: 3.3.5a passes no such value.
+    static EVENT_OFF_HAND: Cell<bool> = const { Cell::new(false) };
+}
+
+/// A school a counter locked, `start` in `GetTime` seconds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct SchoolLockout {
+    /// The interrupting spell.
+    spell_id: u32,
+    school: u32,
+    start: f64,
+    duration: f64,
 }
 
 impl super::UiScript {
@@ -31,6 +43,34 @@ impl super::UiScript {
         let out = f(self);
         EVENT_SPELL.set(outer);
         out
+    }
+
+    /// Fire inside `f` a combat-log entry that is `off_hand`'s or not.
+    pub fn with_event_off_hand<R>(&mut self, off_hand: bool, f: impl FnOnce(&mut Self) -> R) -> R {
+        let outer = EVENT_OFF_HAND.replace(off_hand);
+        let out = f(self);
+        EVENT_OFF_HAND.set(outer);
+        out
+    }
+
+    /// Whether this VM was built by `ReloadUI`, `PLAYER_ENTERING_WORLD`'s second 3.4.x value.
+    pub fn set_reloading_ui(&mut self, reloading: bool) {
+        self.model_mut().reloading_ui = reloading;
+    }
+
+    /// `spell_id` locked `school` for `duration` seconds from now, replacing what it overlaps.
+    pub fn add_school_lockout(&mut self, spell_id: u32, school: u32, duration: f64) {
+        let start = super::clock::now(self.lua());
+        let mut model = self.model_mut();
+        model
+            .school_lockouts
+            .retain(|l| l.school & school == 0 && l.start + l.duration > start);
+        model.school_lockouts.push(SchoolLockout {
+            spell_id,
+            school,
+            start,
+            duration,
+        });
     }
 }
 
@@ -165,6 +205,49 @@ fn natives(lua: &Lua) -> mlua::Result<Table> {
     n.set(
         "event_spell",
         lua.create_function(|_, ()| Ok(Some(EVENT_SPELL.get()).filter(|&id| id != 0)))?,
+    )?;
+    // event_off_hand() → whether the combat-log entry now firing is an off-hand one.
+    n.set(
+        "event_off_hand",
+        lua.create_function(|_, ()| Ok(EVENT_OFF_HAND.get()))?,
+    )?;
+    // reloading() → whether `ReloadUI` built this VM.
+    n.set(
+        "reloading",
+        lua.create_function(|lua, ()| {
+            Ok(lua
+                .app_data_ref::<super::ModelCell>()
+                .expect("model app_data")
+                .reloading_ui)
+        })?,
+    )?;
+    // control(id) → the loss-of-control type the spell's aura causes, or nil.
+    n.set(
+        "control",
+        lua.create_function(|lua, id: u32| {
+            Ok(super::spell_info::with_spell_source(lua, |s| s.spell_control(id)).flatten())
+        })?,
+    )?;
+    // lockouts() → {spell, school, start, duration} of each school lockout, run out or not.
+    n.set(
+        "lockouts",
+        lua.create_function(|lua, ()| {
+            let held = lua
+                .app_data_ref::<super::ModelCell>()
+                .expect("model app_data")
+                .school_lockouts
+                .clone();
+            let out = lua.create_table()?;
+            for l in held {
+                let row = lua.create_table()?;
+                row.set("spell", l.spell_id)?;
+                row.set("school", l.school)?;
+                row.set("start", l.start)?;
+                row.set("duration", l.duration)?;
+                out.push(row)?;
+            }
+            Ok(out)
+        })?,
     )?;
     // cast_spell(unit, channel) → the spell the unit casts or channels.
     n.set(

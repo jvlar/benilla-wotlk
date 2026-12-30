@@ -14,6 +14,7 @@ use bevy::prelude::*;
 
 use super::cast_target::CastTargeting;
 use super::learn_place::{self, Learner};
+use super::lockout;
 use super::{
     ActiveChannel, AutoRepeatActive, CastCommit, CastLadder, Cooldowns, PendingCast,
     QueuedMeleeSpell,
@@ -1346,6 +1347,7 @@ fn cooldown_packet(ev: SessionEvent, l: &mut Lifecycle) {
         cooldowns,
         pet_bar,
         spell_mods,
+        ui,
         ..
     } = l;
     match ev {
@@ -1355,6 +1357,10 @@ fn cooldown_packet(ev: SessionEvent, l: &mut Lifecycle) {
             cooldowns: pairs,
         } => {
             if let Some(store) = addressed_store(caster, self_guid, cooldowns, pet_bar) {
+                if self_guid.0 == Some(caster) {
+                    let locked = lockout::Candidate::of(flags, &pairs, spells.as_deref());
+                    ui.world(move |world| lockout::offer(world, locked));
+                }
                 spell_cooldowns(caster, flags, pairs, spells.as_deref(), spell_mods, store);
             }
         }
