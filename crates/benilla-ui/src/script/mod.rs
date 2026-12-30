@@ -112,8 +112,8 @@ mod chat_record;
 mod chat_send;
 mod chat_types;
 mod chat_window;
-pub(crate) mod classic_api;
 mod class_list;
+pub(crate) mod classic_api;
 mod clip;
 mod colorselect;
 mod combat_log;
@@ -210,7 +210,7 @@ mod world_frame_rect;
 pub mod world_loan;
 pub use live::{
     read_live, write_live, GlobalStrings, GuildCheckLive, InventoryItemCooldown, LiveState,
-    VerbSend,
+    NearEnemy, VerbSend,
 };
 pub use world_frame_rect::WorldFrameRect;
 mod loot;

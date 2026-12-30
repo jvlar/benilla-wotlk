@@ -365,6 +365,24 @@ fn natives(lua: &Lua) -> mlua::Result<Table> {
                 .and_then(|g| super::live::read_live(|l| l.unit_entry(g)).flatten()))
         })?,
     )?;
+    // enemies(guid, yards) → the GUIDs around the held unit `guid`, nearest first, and how many of
+    // them stand still; nothing where it is not held.
+    n.set(
+        "enemies",
+        lua.create_function(|lua, (guid, yards): (String, f32)| {
+            let found = guid
+                .strip_prefix("0x")
+                .and_then(|h| u64::from_str_radix(h, 16).ok())
+                .and_then(|g| super::live::read_live(|l| l.enemies_near(g, yards)).flatten());
+            let Some(found) = found else {
+                return Ok((None, None));
+            };
+            let still = found.iter().filter(|e| !e.moving).count();
+            let guids =
+                lua.create_sequence_from(found.iter().map(|e| format!("0x{:016X}", e.guid)))?;
+            Ok((Some(guids), Some(still)))
+        })?,
+    )?;
     n.set(
         "form_spell",
         lua.create_function(|lua, i: usize| {

@@ -650,6 +650,10 @@ impl LiveState for LiveView<'_, '_> {
         self.unit(guid)?.object_entry()
     }
 
+    fn enemies_near(&self, center: u64, yards: f32) -> Option<Vec<benilla_ui::script::NearEnemy>> {
+        self.item_range.facts().enemies_near(center, yards)
+    }
+
     fn unit_reach(&self, guid: u64) -> Option<Option<benilla_ui::script::UnitReach>> {
         self.unit_live.reach(guid)
     }

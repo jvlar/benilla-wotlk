@@ -52,6 +52,13 @@ pub enum InventoryItemCooldown {
     History(Option<(i64, u32, bool)>),
 }
 
+/// An enemy [`LiveState::enemies_near`] found.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NearEnemy {
+    pub guid: u64,
+    pub moving: bool,
+}
+
 /// What the verbs read live, implemented by the app over its state; the `&mut self` methods, reached through [`write_live`], write what a verb changes in its call, as `ClosePetStables` clears the master inside its call.
 pub trait LiveState {
     /// A held unit's flags word (`UNIT_FIELD_FLAGS`); `None` for a guid that is no held unit.
@@ -127,6 +134,12 @@ pub trait LiveState {
     /// The creature id of the held unit `guid` (`OBJECT_FIELD_ENTRY`), for the Classic API layer's
     /// pet GUIDs.
     fn unit_entry(&self, _guid: u64) -> Option<u32> {
+        None
+    }
+
+    /// The enemies an area of `yards` around the held unit `center` reaches, nearest first, for the
+    /// Classic API layer's `GetEnemiesInRange`; `None` where `center` is not held.
+    fn enemies_near(&self, _center: u64, _yards: f32) -> Option<Vec<NearEnemy>> {
         None
     }
 

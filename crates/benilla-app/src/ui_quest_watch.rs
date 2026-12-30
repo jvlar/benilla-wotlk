@@ -451,6 +451,81 @@ mod tests {
         assert_eq!(in_range(&mut world, 0x99), None, "nobody holds the guid");
     }
 
+    /// `GetEnemiesInRange`: an enemy counts to the radius plus its own reach, nearest first, wherever
+    /// it stands at the call; the dead, the friendly and ourselves never do.
+    #[test]
+    fn the_enemies_near_are_the_living_ones_the_area_reaches() {
+        use benilla_formats::{FactionCatalog, FactionTemplate};
+        use benilla_protocol::field;
+        let mut world = World::new();
+        let row = |faction, group_mask, friend_group_mask, enemy_group_mask| FactionTemplate {
+            faction,
+            group_mask,
+            friend_group_mask,
+            enemy_group_mask,
+            enemies: [0; 4],
+            friends: [0; 4],
+        };
+        world.insert_resource(crate::target::Factions::from_catalog(
+            FactionCatalog::from_rows(
+                HashMap::from([(1, row(1, 3, 2, 12)), (2, row(2, 5, 4, 10))]),
+                HashMap::new(),
+            ),
+        ));
+        world.init_resource::<crate::net::Reputations>();
+        world.insert_resource(crate::net::SelfGuid(Some(ME)));
+        let unit = |kind: u32, faction: u32, flags: u32, health: u32| {
+            ObjectStore(benilla_protocol::ObjectFields::from_pairs(&[
+                (field::FIELD_OBJECT_TYPE, kind),
+                (field::FIELD_UNIT_FACTIONTEMPLATE, faction),
+                (field::FIELD_UNIT_FLAGS, flags),
+                (field::FIELD_UNIT_HEALTH, health),
+                (field::FIELD_UNIT_COMBATREACH, 1.5_f32.to_bits()),
+            ]))
+        };
+        let mut index = crate::net::GuidIndex::default();
+        let me = world
+            .spawn((SelfPlayer, unit(0x19, 1, 0x8, 100), Transform::default()))
+            .id();
+        index.0.insert(ME, me);
+        for (guid, x, faction, health) in [
+            (MOB, 9.4, 2, 100),
+            (MOB + 1, 9.6, 2, 100),
+            (MOB + 2, 3.0, 2, 100),
+            (MOB + 3, 2.0, 2, 0),
+            (MOB + 4, 2.0, 1, 100),
+        ] {
+            let e = world
+                .spawn((
+                    unit(0x9, faction, 0, health),
+                    Transform::from_xyz(x, 0.0, 0.0),
+                ))
+                .id();
+            index.0.insert(guid, e);
+        }
+        world.insert_resource(index);
+        let mut near = |center: u64, yards: f32| {
+            world
+                .run_system_once(move |live: ItemRangeLive| {
+                    live.facts().enemies_near(center, yards)
+                })
+                .expect("the range view runs")
+                .map(|v| v.iter().map(|e| e.guid).collect::<Vec<_>>())
+        };
+        assert_eq!(
+            near(ME, 8.0),
+            Some(vec![MOB + 2, MOB]),
+            "9.6 yd is past 8 + 1.5"
+        );
+        assert_eq!(near(ME, 2.0), Some(vec![MOB + 2]));
+        assert_eq!(
+            near(MOB + 1, 1.0),
+            Some(vec![MOB + 1, MOB]),
+            "around another unit"
+        );
+        assert_eq!(near(0x99, 8.0), None, "nobody holds the guid");
+    }
+
     /// Us with quest 33 in slot 0 at `kills` of 8 wolves, its template cached, the wolf's name `wolf` when known.
     fn poi_world(kills: u16, wolf: Option<&str>) -> World {
         use benilla_protocol::field::FIELD_PLAYER_QUEST_LOG_1_1;

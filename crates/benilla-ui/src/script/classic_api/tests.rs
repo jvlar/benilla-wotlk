@@ -1363,7 +1363,10 @@ fn an_addon_message_names_its_sender_with_the_realm() {
         s.fire_event("CHAT_MSG_ADDON", args.to_vec());
         no_errors(&s);
         let short = &sender[..3];
-        assert_eq!(text(&s, "Got"), format!("pre|hi|PARTY|{full}>{none}|{short}"));
+        assert_eq!(
+            text(&s, "Got"),
+            format!("pre|hi|PARTY|{full}>{none}|{short}")
+        );
         assert_eq!(text(&s, "OldGot"), format!("pre|hi|PARTY|{sender}"));
     }
 }
@@ -1437,4 +1440,48 @@ fn a_mouse_handler_turns_the_mouse_on() {
     classic(&s, &format!("{ask} Mouse = table.concat(out)"));
     old(&s, &format!("{ask} OldMouse = table.concat(out)"));
     assert_eq!(text(&s, "Mouse .. '|' .. OldMouse"), "111101|000000");
+}
+
+/// `GetEnemiesInRange` answers in 3.4.x GUIDs, around the player unless told otherwise.
+#[test]
+fn the_enemies_in_range_come_back_as_classic_guids() {
+    struct Near;
+    impl crate::script::LiveState for Near {
+        fn unit_flags(&self, _: u64) -> Option<u32> {
+            None
+        }
+        fn unit_health(&self, _: u64) -> Option<u32> {
+            None
+        }
+        fn active_player(&self) -> Option<u64> {
+            Some(ME)
+        }
+        fn has_control(&self) -> bool {
+            true
+        }
+        fn far_sight(&self) -> bool {
+            false
+        }
+        fn enemies_near(&self, center: u64, yards: f32) -> Option<Vec<crate::script::NearEnemy>> {
+            let enemy = |guid, moving| crate::script::NearEnemy { guid, moving };
+            match (center, yards) {
+                (ME, y) if y == 8.0 => Some(vec![enemy(MOB, false), enemy(MOB + 1, true)]),
+                (MOB, y) if y == 8.0 => Some(vec![]),
+                _ => None,
+            }
+        }
+    }
+    let mut s = script();
+    s.with_live(&mut Near, |s| {
+        classic(
+            s,
+            "local g, still = GetEnemiesInRange(8)
+             Mine = Join(#g, still, tostring(g[1] == UnitGUID('target')))
+             Theirs = #GetEnemiesInRange(8, 'target')
+             Unheld = select('#', GetEnemiesInRange(9))",
+        );
+    });
+    assert_eq!(text(&s, "Mine"), "2|1|true");
+    assert_eq!(s.eval::<i64>("return Theirs").unwrap(), 0);
+    assert_eq!(s.eval::<i64>("return Unheld").unwrap(), 0);
 }

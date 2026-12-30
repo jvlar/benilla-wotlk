@@ -288,6 +288,17 @@ local function guidOf(raw)
 	return guid
 end
 def("UnitGUID", function(unit) return guidOf(UnitGUID(unit)) end)
+-- No WoW client has this one. The GUIDs of the living enemies an area spell of `yards` around `unit`
+-- (you by default) reaches, nearest first, then how many of them stand still. It reads positions, so
+-- it needs no nameplates, combat log or range checks. Nil for a unit too far for the client to hold.
+def("GetEnemiesInRange", function(yards, unit)
+	local center = UnitGUID(unit or "player")
+	if not center then return end
+	local found, still = N.enemies(center, yards)
+	if not found then return end
+	for i = 1, #found do found[i] = guidOf(found[i]) end
+	return found, still
+end)
 def("GetPlayerInfoByGUID", function(guid)
 	local low = guid and guid:match("^Player%-%d+%-(%x+)$")
 	return GetPlayerInfoByGUID(low and ("0x00000000" .. low) or guid)

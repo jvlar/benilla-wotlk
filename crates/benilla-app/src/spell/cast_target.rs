@@ -1371,6 +1371,51 @@ impl RangeFactsView<'_, '_> {
         Some(range_facts_of(&rel, store, at, is_self))
     }
 
+    /// The living enemies an area of `yards` around the held unit `center` reaches, nearest first.
+    /// The server's area search takes a unit whose center is within the radius plus that unit's own
+    /// combat reach. Critters, totems and companions are left out: no rotation is chosen for them.
+    pub(crate) fn enemies_near(
+        &self,
+        center: u64,
+        yards: f32,
+    ) -> Option<Vec<benilla_ui::script::NearEnemy>> {
+        const CRITTER: u32 = 8;
+        const TOTEM: u32 = 11;
+        const COMPANION: u32 = 12;
+        let index = self.index.as_deref()?;
+        let from = self.at(*index.0.get(&center)?)?.1;
+        let mut found: Vec<(f32, benilla_ui::script::NearEnemy)> = index
+            .0
+            .iter()
+            .filter_map(|(&guid, &entity)| {
+                let store = self.stores.get(entity).ok()?;
+                if !store.0.is_unit() {
+                    return None;
+                }
+                let pos = self.transforms.get(entity).ok()?.translation;
+                let d2 = from.distance_squared(pos);
+                let reach = yards + store.0.unit_combat_reach();
+                if d2 > reach * reach {
+                    return None;
+                }
+                let facts = self.facts(guid)?;
+                (facts.attackable
+                    && facts.alive
+                    && !facts.dead_flag
+                    && !matches!(facts.creature_type, CRITTER | TOTEM | COMPANION))
+                .then_some((
+                    d2,
+                    benilla_ui::script::NearEnemy {
+                        guid,
+                        moving: facts.unit.motion.speed > 0.0,
+                    },
+                ))
+            })
+            .collect();
+        found.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.guid.cmp(&b.1.guid)));
+        Some(found.into_iter().map(|(_, e)| e).collect())
+    }
+
     /// The range check of `def` from our player toward `target` at the call (`0x809610`), as the item range verbs run it.
     pub(crate) fn player_range_check(
         &self,
