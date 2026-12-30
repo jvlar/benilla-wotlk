@@ -959,3 +959,19 @@ fn cancel_stops_a_ticker_and_a_timer() {
     ticks(&mut s, 5);
     assert_eq!(text(&s, "Join(Hits, Once, T:IsCancelled())"), "2|0|true");
 }
+
+#[test]
+fn the_file_id_natives_answer_both_ways() {
+    let s = script();
+    let natives = super::natives(s.lua()).unwrap();
+    s.lua().globals().set("N", natives).unwrap();
+    s.run(
+        r#"
+        assert(N.file_id("Interface/Icons/Spell_Shadow_Charm.blp") == 136129)
+        assert(N.file_id("Interface\\Nothing") == nil)
+        assert(N.file_path(136129) == "interface\\icons\\spell_shadow_charm")
+        assert(N.file_path(4000000000) == nil)
+    "#,
+    )
+    .unwrap();
+}

@@ -424,7 +424,8 @@ fn free_outgoing(lua: &Lua, outgoing: Option<RegionHandle>, incoming: RegionHand
 /// `Set<State>Texture(texture | "path" | nil)`, forked on the argument's type. The object and nil
 /// legs never touch the slot's own region, so they run before [`ensure_slot`] would create one.
 /// There is no colour form: a number takes the path leg through `lua_isstring` and loads as its own
-/// decimal name, so `(1, 1, 1, 0)` is the file `"1"`; anything else, no argument included, raises
+/// decimal name, so `(1, 1, 1, 0)` is the file `"1"`, unless it is a lone FileDataID the table
+/// holds (`file_ids`), which loads that row's path; anything else, no argument included, raises
 /// `Usage: <name>:<usage>`.
 fn set_slot_texture(
     lua: &Lua,
@@ -464,7 +465,12 @@ fn set_slot_texture(
     }
 
     // `lua_tostring`: a number converts as `%.14g`, as the stack's coercion does.
+    let by_id = args
+        .front()
+        .and_then(|v| super::file_ids::texture_arg(v, args.get(1).unwrap_or(&Value::Nil)))
+        .flatten();
     let path = match args.front() {
+        _ if by_id.is_some() => by_id.map(str::to_string),
         Some(v @ (Value::String(_) | Value::Number(_) | Value::Integer(_))) => {
             lua.coerce_string(v.clone())?.map(|s| s.to_string_lossy())
         }

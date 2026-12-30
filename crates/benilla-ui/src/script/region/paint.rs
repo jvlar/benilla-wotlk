@@ -358,6 +358,7 @@ pub(super) fn install(lua: &Lua, m: &Table) -> mlua::Result<()> {
 
     m.set(
         "SetTexture",
+        // A lone number in the FileDataID range is one and takes the path form (`script::file_ids`).
         // The path form reads the path and `lua_toboolean` of the third argument, the wrap on both
         // axes (`0x48c6f0`); the colour form reads up to four. `SetTexture` answers 1, or nil when
         // the path form's file does not load, as the host's `Model::texture_probe` judges; with no
@@ -365,6 +366,11 @@ pub(super) fn install(lua: &Lua, m: &Table) -> mlua::Result<()> {
         lua.create_function(
             |lua, (this, arg, g, b, a): (Table, Value, Value, Value, Value)| {
                 let rh = region_handle_of(lua, &this)?;
+                // A FileDataID is its path; an unknown one is "", which clears.
+                let arg = match crate::script::file_ids::texture_arg(&arg, &g) {
+                    Some(path) => Value::String(lua.create_string(path.unwrap_or(""))?),
+                    None => arg,
+                };
                 // Scoped so the model borrow ends before the layout touch; the path arm drops it
                 // mid-way to call the host probe.
                 let (loaded, derived) = {
