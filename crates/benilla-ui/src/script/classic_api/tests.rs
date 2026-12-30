@@ -1374,3 +1374,14 @@ fn a_cooldown_widget_answers_its_times_in_milliseconds() {
     );
     assert_eq!(text(&s, "Join(Before, After)"), "0|7500|2000|7500");
 }
+
+#[test]
+fn an_atlas_answers_the_art_standing_in_for_it() {
+    let s = script();
+    classic(
+        &s,
+        "local a = C_Texture.GetAtlasInfo('nameplates-InterruptShield')
+         Atlas = Join(a.file, a.width, a.rightTexCoord, tostring((C_Texture.GetAtlasInfo('No-Such-Atlas'))))",
+    );
+    assert_eq!(text(&s, "Atlas"), "132362|32|1|nil");
+}

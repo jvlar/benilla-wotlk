@@ -1226,7 +1226,24 @@ def("C_AzeriteEmpoweredItem", {
 })
 def("C_AzeriteItem", { IsAzeriteItemEnabled = nobody, IsAzeriteItem = nobody, HasActiveAzeriteItem = nobody, FindActiveAzeriteItem = noop })
 def("C_AzeriteEssence", { GetMilestoneEssence = noop, GetEssenceInfo = noop, GetMilestones = noop, GetEssences = noop })
-def("C_Texture", { GetAtlasInfo = noop })
+-- NO DATA: 3.3.5a ships no atlases. Hekili's answer the nearest art it has.
+local atlases = {
+	["auctionhouse-icon-favorite"] = "Interface\\TargetingFrame\\UI-RaidTargetingIcon_1",
+	["nameplates-InterruptShield"] = "Interface\\Icons\\Ability_Warrior_ShieldWall",
+	["voicechat-icon-speaker-mute"] = "Interface\\Common\\VoiceChat-Muted",
+	["communities-icon-redx"] = "Interface\\RaidFrame\\ReadyCheck-NotReady",
+	["transmog-icon-revert"] = "Interface\\Buttons\\UI-RotationLeft-Button-Up",
+	["poi-door-right"] = "Interface\\Buttons\\UI-SpellbookIcon-NextPage-Up",
+	VignetteEventElite = "Interface\\Icons\\INV_Misc_PocketWatch_01",
+}
+def("C_Texture", { GetAtlasInfo = function(atlas)
+	local file = atlases[atlas]
+	if not file then return end
+	return {
+		file = iconID(file), width = 32, height = 32, tilesHorizontally = false, tilesVertically = false,
+		leftTexCoord = 0, rightTexCoord = 1, topTexCoord = 0, bottomTexCoord = 1,
+	}
+end })
 
 -- ── Spell text ──────────────────────────────────────────────────────────────────────────────
 
