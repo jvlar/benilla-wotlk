@@ -12,12 +12,9 @@ use super::reference_surface::engine_globals;
 const ADDON_ONLY_UNBUILT: &[&str] = &[];
 
 /// Addon-only engine globals benilla leaves out on purpose, each a row of `docs/DEVIATIONS.md`'s
-/// engine-verb table: Battle.net, the knowledge base, voice chat, arena spectating, minigames and the
+/// engine-verb table: the knowledge base, voice chat, arena spectating, minigames and the
 /// dance studio. Byte-sorted.
 const ADDON_ONLY_DEVIATED: &[&str] = &[
-    "BNIsBlocked",
-    "BNReportFriendInvite",
-    "BNSetFocus",
     "ChannelSilenceAll",
     "ChannelUnSilenceAll",
     "ChannelVoiceOff",

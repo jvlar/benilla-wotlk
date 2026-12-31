@@ -47,10 +47,8 @@ addon calls (#399).
 
 - **Battle.net (Real ID).** 12340 talks to Battle.net over its own login, apart from the realm. A
   3.3.5a server has no Battle.net service, so 12340 itself answers as disconnected. benilla builds
-  the verbs the stock interface reads unguarded with those answers: `BNConnected`,
-  `BNFeaturesEnabled` and `BNFeaturesEnabledAndConnected` are false, and the friend, invite and
-  block counts are 0 (`crates/benilla-ui/src/script/battle_net.rs`). The rest act on a Real ID
-  friend, invite, conversation or block row, and with every count at 0 no such row exists.
+  every `BN*` verb with those answers (`crates/benilla-ui/src/script/battle_net.rs`): false, 0 or no
+  value, and nothing is sent.
 - **The console screen.** benilla has no drop-down console: a console line comes in through
   `/console` and its output is a system line in chat. Of the console's own fourteen commands
   (`0x766240`-`0x766265`) only `repeat` is built (`crates/benilla-app/src/console.rs`); the
@@ -67,52 +65,6 @@ addon calls (#399).
 
 | Verb | 12340 | Why |
 |---|---|---|
-| `BNAcceptFriendInvite` | `0x5355c0` | no Battle.net |
-| `BNCreateConversation` | `0x535ce0` | no Battle.net |
-| `BNDeclineFriendInvite` | `0x535660` | no Battle.net |
-| `BNGetBlockedInfo` | `0x53a540` | no Battle.net |
-| `BNGetBlockedToonInfo` | `0x536970` | no Battle.net |
-| `BNGetConversationInfo` | `0x536330` | no Battle.net |
-| `BNGetConversationMemberInfo` | `0x53a150` | no Battle.net |
-| `BNGetCustomMessageTable` | `0x535aa0` | no Battle.net |
-| `BNGetFOFInfo` | `0x537240` | no Battle.net |
-| `BNGetFriendInfo` | `0x539bf0` | no Battle.net |
-| `BNGetFriendInfoByID` | `0x539cc0` | no Battle.net |
-| `BNGetFriendInviteInfo` | `0x535180` | no Battle.net |
-| `BNGetFriendToonInfo` | `0x539d70` | no Battle.net |
-| `BNGetInfo` | `0x5343f0` | no Battle.net |
-| `BNGetNumConversationMembers` | `0x536220` | no Battle.net |
-| `BNGetNumFOF` | `0x5370d0` | no Battle.net |
-| `BNGetNumFriendToons` | `0x5349f0` | no Battle.net |
-| `BNGetSelectedBlock` | `0x536790` | no Battle.net |
-| `BNGetSelectedFriend` | `0x537600` | no Battle.net |
-| `BNGetSelectedToonBlock` | `0x536d40` | no Battle.net |
-| `BNGetToonInfo` | `0x539f90` | no Battle.net |
-| `BNInviteToConversation` | `0x535eb0` | no Battle.net |
-| `BNIsBlocked` | `0x5364e0` | no Battle.net |
-| `BNIsFriend` | `0x537950` | no Battle.net |
-| `BNIsSelf` | `0x5378a0` | no Battle.net |
-| `BNIsToonBlocked` | `0x536a90` | no Battle.net |
-| `BNLeaveConversation` | `0x536030` | no Battle.net |
-| `BNListConversation` | `0x53a300` | no Battle.net |
-| `BNRemoveFriend` | `0x534ed0` | no Battle.net |
-| `BNReportFriendInvite` | `0x535700` | no Battle.net |
-| `BNReportPlayer` | `0x536e40` | no Battle.net |
-| `BNRequestFOFInfo` | `0x53a660` | no Battle.net |
-| `BNSendConversationMessage` | `0x536110` | no Battle.net |
-| `BNSendFriendInvite` | `0x535380` | no Battle.net |
-| `BNSendFriendInviteByID` | `0x535490` | no Battle.net |
-| `BNSendWhisper` | `0x53a030` | no Battle.net |
-| `BNSetAFK` | `0x5357a0` | no Battle.net |
-| `BNSetBlocked` | `0x5365b0` | no Battle.net |
-| `BNSetCustomMessage` | `0x535920` | no Battle.net |
-| `BNSetDND` | `0x535860` | no Battle.net |
-| `BNSetFocus` | `0x535c60` | no Battle.net |
-| `BNSetFriendNote` | `0x534f80` | no Battle.net |
-| `BNSetSelectedBlock` | `0x5366a0` | no Battle.net |
-| `BNSetSelectedFriend` | `0x537510` | no Battle.net |
-| `BNSetSelectedToonBlock` | `0x536c50` | no Battle.net |
-| `BNSetToonBlocked` | `0x536b60` | no Battle.net |
 | `KBArticle_BeginLoading` | `0x551d60` | no knowledge-base service |
 | `KBArticle_GetData` | `0x551dd0` | no knowledge-base service |
 | `KBArticle_IsLoaded` | `0x551da0` | no knowledge-base service |
