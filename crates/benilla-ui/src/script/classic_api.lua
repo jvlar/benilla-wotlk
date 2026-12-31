@@ -192,6 +192,9 @@ end)
 -- Classic addons carry newer builds of the shared libraries. Their own LibStub keeps those builds,
 -- which speak this API, from replacing the ones 3.3.5a addons run on.
 local LibStub = { libs = {}, minors = {}, minor = 2 }
+-- Both builds of AceGUI name widgets by a count ("AceGUITabGroup1Tab1"), and a template's "$parentLeft"
+-- finds the first widget of that name: this build counts from 1001, clear of the 3.3.5a addons' own.
+LibStub.libs["AceGUI-3.0"] = { counts = setmetatable({}, { __index = function() return 1000 end }) }
 function LibStub:NewLibrary(major, minor)
 	assert(type(major) == "string", "Bad argument #2 to `NewLibrary' (string expected)")
 	minor = assert(tonumber(string.match(minor, "%d+")), "Minor version must either be a number or contain a number.")

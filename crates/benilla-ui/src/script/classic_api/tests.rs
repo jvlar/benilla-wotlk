@@ -137,6 +137,22 @@ fn no_errors(s: &UiScript) {
     assert!(s.errors().is_empty(), "{:?}", s.errors());
 }
 
+/// Two AceGUI builds run side by side, and a shared widget name anchors one's art to the other's.
+#[test]
+fn a_classic_addons_acegui_counts_clear_of_the_stock_one() {
+    let s = script();
+    classic(
+        &s,
+        "local gui, old = LibStub:NewLibrary('AceGUI-3.0', 41)
+         gui.counts = gui.counts or {}
+         gui.counts.TabGroup = gui.counts.TabGroup + 1
+         C_New, C_Num = old == nil, gui.counts.TabGroup
+         C_Missing = LibStub('AceGUI-3.0', true) == gui",
+    );
+    assert!(s.eval::<bool>("return C_New and C_Missing").unwrap());
+    assert_eq!(s.eval::<i64>("return C_Num").unwrap(), 1001);
+}
+
 /// 3.4.3 answers a range check true, false or nil. 3.3.5a's 0 is true to Lua, so LibRangeCheck read
 /// every enemy as in reach of its shortest item.
 #[test]
